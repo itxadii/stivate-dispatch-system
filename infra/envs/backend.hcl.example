@@ -1,0 +1,3 @@
+# Copy to envs/backend.hcl (git-ignored) after running infra/bootstrap.
+bucket = "dispatch-tfstate-<account-id>"
+region = "ap-south-1"

@@ -1,0 +1,123 @@
+# Pull requests touching the backend: test, build, check Terraform, plan staging,
+# and dry-run DB migrations on a throwaway Neon branch.
+name: backend-ci
+
+on:
+  pull_request:
+    paths:
+      - "apps/api/**"
+      - "packages/shared/**"
+      - "infra/**"
+      - ".github/workflows/backend-*.yml"
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC → AWS, no stored keys
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: packages/shared
+      - run: npm ci
+        working-directory: apps/api
+      - run: npm run typecheck
+        working-directory: apps/api
+      - run: npm test
+        working-directory: apps/api
+      - run: npm run build
+        working-directory: apps/api
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lambda-dist
+          path: apps/api/dist
+          retention-days: 3
+
+  terraform-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.16"
+      - run: terraform fmt -check -recursive infra
+      - name: validate every root
+        run: |
+          for d in infra/bootstrap infra/envs/dev infra/envs/staging infra/envs/prod; do
+            (cd "$d" && terraform init -backend=false -input=false >/dev/null && terraform validate)
+          done
+      - name: security scan (Checkov)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra
+          framework: terraform
+          quiet: true
+          soft_fail: true # report only until the baseline is triaged
+
+  plan-staging:
+    needs: [test, terraform-checks]
+    runs-on: ubuntu-latest
+    environment: staging-plan
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lambda-dist
+          path: apps/api/dist
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ap-south-1
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.16"
+      - name: terraform plan (staging)
+        working-directory: infra/envs/staging
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=ap-south-1"
+          terraform plan -input=false -no-color -lock=false -var "app_version=pr-${{ github.event.number }}" | tee plan.txt
+          {
+            echo '### Terraform plan (staging)'
+            echo '```'
+            tail -c 60000 plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  migration-dry-run:
+    needs: [test]
+    runs-on: ubuntu-latest
+    environment: staging-plan
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      PROJECT_ID: ${{ vars.NEON_STAGING_PROJECT_ID }}
+      BRANCH: ci-pr-${{ github.event.number }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: packages/shared
+      - run: npm ci
+        working-directory: apps/api
+      - name: create a throwaway branch of staging
+        run: npx --yes neonctl branches create --project-id "$PROJECT_ID" --name "$BRANCH" --output json > /dev/null
+      - name: apply migrations to the branch
+        working-directory: apps/api
+        run: |
+          export DATABASE_URL="$(npx --yes neonctl connection-string "$BRANCH" --project-id "$PROJECT_ID")"
+          npm run db:migrate
+      - name: delete the branch
+        if: always()
+        run: npx --yes neonctl branches delete "$BRANCH" --project-id "$PROJECT_ID" || true

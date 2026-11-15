@@ -167,7 +167,10 @@ npx electron-builder --publish always
 
 - **Privacy Policy:** Refer to [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) for offline data handling, cloud backup, and retention details.
 - **Security Policy:** Refer to [docs/SECURITY_POLICY.md](docs/SECURITY_POLICY.md) for system architecture security, database protection, and incident response procedures.
-- **Multi-warehouse online plan:** See [docs/MULTI_WAREHOUSE_ONLINE_PLAN.md](docs/MULTI_WAREHOUSE_ONLINE_PLAN.md) for the roadmap to a central Neon database, consolidated reporting and a management web dashboard.
+- **Multi-warehouse online plan:** See [docs/MULTI_WAREHOUSE_ONLINE_PLAN.md](docs/MULTI_WAREHOUSE_ONLINE_PLAN.md) for the roadmap to a centralized DC system (Neon + AWS Lambda + Cognito) and, later, a Next.js management dashboard.
+- **Infrastructure:** [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md): Terraform layout, first-time setup, deployments.
+- **Central DC API:** [docs/API.md](docs/API.md): endpoints, DC numbering, offline sync protocol.
+- **Implementation log:** [docs/IMPLEMENTATION_LOG.md](docs/IMPLEMENTATION_LOG.md): what has been built so far and what is next.
 
 ---
 

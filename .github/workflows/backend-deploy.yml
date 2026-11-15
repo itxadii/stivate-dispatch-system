@@ -1,0 +1,173 @@
+# Merge to main → staging.   Tag v* → prod (plan, human approval, apply the approved plan).
+# Order on every deploy: build → DB migrations → terraform apply → smoke test.
+# Migrations must be backward compatible so the running Lambda and older desktop installs keep working.
+name: backend-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "packages/shared/**"
+      - "infra/envs/**"
+      - "infra/modules/**"
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: backend-deploy-${{ startsWith(github.ref, 'refs/tags/') && 'prod' || 'staging' }}
+  cancel-in-progress: false # never cancel a deploy half-way
+
+env:
+  AWS_REGION: ap-south-1
+  APP_VERSION: ${{ github.ref_name }}-${{ github.sha }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: packages/shared
+      - run: npm ci
+        working-directory: apps/api
+      - run: npm run typecheck && npm test && npm run build
+        working-directory: apps/api
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lambda-dist
+          path: apps/api/dist
+          retention-days: 14
+
+  # ---------------------------------------------------------------- staging
+  deploy-staging:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: lambda-dist
+          path: apps/api/dist
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.16"
+          terraform_wrapper: false
+      - name: run DB migrations
+        run: |
+          npm ci --prefix packages/shared && npm ci --prefix apps/api
+          export DATABASE_URL="$(aws ssm get-parameter --name /dispatch/staging/neon-url-direct --with-decryption --query Parameter.Value --output text)"
+          npm run db:migrate --prefix apps/api
+      - name: terraform apply
+        working-directory: infra/envs/staging
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=$AWS_REGION"
+          terraform apply -input=false -auto-approve -var "app_version=$APP_VERSION"
+          echo "API_URL=$(terraform output -raw api_url)" >> "$GITHUB_ENV"
+      - name: smoke test
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 3 "$API_URL/health"
+
+  # ---------------------------------------------------------------- prod
+  plan-prod:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: prod-plan # read-only role; no approval needed to *look*
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lambda-dist
+          path: apps/api/dist
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.16"
+          terraform_wrapper: false
+      - name: terraform plan
+        working-directory: infra/envs/prod
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=$AWS_REGION"
+          terraform plan -input=false -lock=false -var "app_version=$APP_VERSION" -out=tfplan
+          terraform show -no-color tfplan > plan.txt
+          {
+            echo '### Terraform plan (prod) — review before approving'
+            echo '```'
+            tail -c 60000 plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Block the release if a stateful resource would be destroyed or replaced.
+          if terraform show -json tfplan | jq -e '[.resource_changes[] | select(.change.actions | index("delete")) | select(.type | test("cognito_user_pool$|s3_bucket$|neon_project"))] | length > 0' > /dev/null; then
+            echo "::error::Plan deletes or replaces a stateful resource. Refusing to continue."
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prod-plan
+          path: |
+            infra/envs/prod/tfplan
+            infra/envs/prod/.build
+          retention-days: 7
+
+  deploy-prod:
+    needs: plan-prod
+    runs-on: ubuntu-latest
+    environment: prod # GitHub environment with required reviewers = the approval gate
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: lambda-dist
+          path: apps/api/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: prod-plan
+          path: infra/envs/prod
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.16"
+          terraform_wrapper: false
+      - name: run DB migrations
+        run: |
+          npm ci --prefix packages/shared && npm ci --prefix apps/api
+          export DATABASE_URL="$(aws ssm get-parameter --name /dispatch/prod/neon-url-direct --with-decryption --query Parameter.Value --output text)"
+          npm run db:migrate --prefix apps/api
+      - name: apply the approved plan
+        working-directory: infra/envs/prod
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=$AWS_REGION"
+          terraform apply -input=false tfplan
+          echo "API_URL=$(terraform output -raw api_url)" >> "$GITHUB_ENV"
+      - name: smoke test
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 3 "$API_URL/health"

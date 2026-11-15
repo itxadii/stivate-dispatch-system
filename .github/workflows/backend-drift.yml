@@ -1,0 +1,55 @@
+# Weekly: alert if anyone changed AWS or Neon by hand (outside Terraform).
+name: backend-drift
+
+on:
+  schedule:
+    - cron: "30 3 * * 1" # Mondays 09:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  drift:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stage: staging
+            environment: staging-plan
+          - stage: prod
+            environment: prod-plan
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.environment }}
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: build lambdas (plan needs the zips)
+        run: npm ci --prefix packages/shared && npm ci --prefix apps/api && npm run build --prefix apps/api
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ap-south-1
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.16"
+          terraform_wrapper: false
+      - name: terraform plan -detailed-exitcode
+        working-directory: infra/envs/${{ matrix.stage }}
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=ap-south-1"
+          set +e
+          terraform plan -input=false -lock=false -detailed-exitcode -refresh-only -no-color > drift.txt
+          code=$?
+          set -e
+          if [ "$code" = "2" ]; then
+            echo "::warning::Drift detected in ${{ matrix.stage }}"
+            { echo "### Drift in ${{ matrix.stage }}"; echo '```'; tail -c 60000 drift.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          exit $code

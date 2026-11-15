@@ -20,3 +20,12 @@ backups/
 
 # Environment
 .env
+# Terraform (lock files ARE committed; state and caches are not)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+infra/**/.build/
+infra/envs/backend.hcl
+crash.log
