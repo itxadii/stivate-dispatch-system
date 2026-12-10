@@ -66,6 +66,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
   const [verifiersRaw, setVerifiersRaw] = useState('');
   const [vehiclesRaw, setVehiclesRaw] = useState('');
   const [vehicleSizesRaw, setVehicleSizesRaw] = useState('');
+  const [kitTypesRaw, setKitTypesRaw] = useState('');
+  const [workcellsRaw, setWorkcellsRaw] = useState('');
 
   const [sendingTestReport, setSendingTestReport] = useState(false);
   const [sendingDailyReport, setSendingDailyReport] = useState(false);
@@ -126,6 +128,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
       setVerifiersRaw((data.verifiersList || []).join('\n'));
       setVehiclesRaw((data.vehiclesList || []).join('\n'));
       setVehicleSizesRaw((data.vehicleSizesList || ['32 ft', '20 ft', '10 ft']).join('\n'));
+      setKitTypesRaw((data.kitTypesList || []).join('\n'));
+      setWorkcellsRaw((data.workcellsList || []).join('\n'));
     } catch (err: any) {
       console.error('Failed to load settings:', err);
       setMessage({ text: `Failed to load settings: ${err.message || err}`, type: 'error' });
@@ -382,6 +386,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
     const verifiersList = verifiersRaw.split('\n').map(l => l.trim()).filter(Boolean);
     const vehiclesList = vehiclesRaw.split('\n').map(l => l.trim()).filter(Boolean);
     const vehicleSizesList = vehicleSizesRaw.split('\n').map(l => l.trim()).filter(Boolean);
+    const uniqueLines = (raw: string) =>
+      raw.split('\n').map((l) => l.trim()).filter((l, i, all) => l && all.findIndex((x) => x.toUpperCase() === l.toUpperCase()) === i);
+    const kitTypesList = uniqueLines(kitTypesRaw);
+    const workcellsList = uniqueLines(workcellsRaw);
 
     const updatedSettings = {
       ...settings,
@@ -391,6 +399,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
       verifiersList,
       vehiclesList,
       vehicleSizesList,
+      kitTypesList,
+      workcellsList,
     };
 
     try {
@@ -605,6 +615,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
             setVehiclesRaw={setVehiclesRaw}
             vehicleSizesRaw={vehicleSizesRaw}
             setVehicleSizesRaw={setVehicleSizesRaw}
+            kitTypesRaw={kitTypesRaw}
+            setKitTypesRaw={setKitTypesRaw}
+            workcellsRaw={workcellsRaw}
+            setWorkcellsRaw={setWorkcellsRaw}
             saving={saving}
             isUnlocked
           />

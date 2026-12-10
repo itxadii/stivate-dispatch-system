@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { databaseService, printService, settingsService } from '../../services/ipc';
+import { databaseService, parseIpcError, printService, settingsService } from '../../services/ipc';
 import type { Dispatch, DispatchItem, AppSettings } from '../../types';
 import { copyDispatchPullListsToClipboard } from '../../utils/clipboard';
+import { listedVehicleOrEmpty } from '../../utils/vehicles';
+import { checkListed } from '../../utils/lists';
 import { DispatchCompleteAnimation } from '../animations';
 import type { ButtonStatus } from '../animations';
 import { Sliders } from 'lucide-react';
@@ -113,7 +115,7 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
       }
       if (d.vehicle_no && d.supplier_name) {
         const dispatchToSave = { ...d, total_pallets: d.total_pallets || 1, is_empty_pallets: d.is_empty_pallets ? 1 : 0 };
-        void databaseService.saveDispatch(dispatchToSave, its);
+        databaseService.saveDispatch(dispatchToSave, its).catch((e) => console.warn('Autosave on leave failed:', e));
       }
     };
   }, []);
@@ -159,7 +161,7 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
             supplier_name: loadedSettings.defaultSupplier || '',
             scanning_by: loadedSettings.defaultScanner || '',
             verify_by: loadedSettings.defaultVerifier || '',
-            vehicle_no: loadedSettings.defaultVehicleNo || '',
+            vehicle_no: listedVehicleOrEmpty(loadedSettings.vehiclesList, loadedSettings.defaultVehicleNo),
           }));
         }
       } catch (err) {
@@ -216,27 +218,31 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
           return;
         }
 
+        // Kit type and workcell must be on the lists an admin keeps in Settings.
+        const kit = checkListed('Kit type', settings?.kitTypesList, kitType);
+        const cell = checkListed('Workcell', settings?.workcellsList, workcell);
+        if (!kit.ok || !cell.ok) {
+          const problems = [kit, cell].flatMap((c) => (c.ok ? [] : [c.problem]));
+          // Keep the pasted text in the box so it can be corrected.
+          setSaveStatus({
+            text: `Pull list ${cleanNo} not added. ${problems.join('. ')}. Check the pasted line, or ask an admin to add it in Settings.`,
+            type: 'error',
+          });
+          return;
+        }
+
         const newItem: DispatchItem = {
           pull_list_no: `${cleanNo}_pending`, // starts as pending since it was pasted/typed in bulk!
           id_number: idNumber,
-          kit_type: kitType,
-          workcell: workcell,
+          kit_type: kit.value,
+          workcell: cell.value,
           parts: numParts
         };
 
+        // The main process adds it to the pull list master when the dispatch is saved.
         setItems((prev) => [newItem, ...prev]);
         setPullListInput('');
         setSaveStatus(null);
-
-        // Auto-cache to master database in background so it can be searched
-        try {
-          databaseService.importMasterData([{
-            ...newItem,
-            pull_list_no: cleanNo
-          }]);
-        } catch (err) {
-          console.error('Failed to auto-cache master:', err);
-        }
         return;
       }
     }
@@ -278,11 +284,21 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
     try {
       const masterItem = await databaseService.searchPullList(cleanText);
       if (masterItem) {
+        const kit = checkListed('kit type', settings?.kitTypesList, masterItem.kit_type);
+        const cell = checkListed('workcell', settings?.workcellsList, masterItem.workcell);
+        if (!kit.ok || !cell.ok) {
+          const problems = [kit, cell].flatMap((c) => (c.ok ? [] : [c.problem]));
+          setSaveStatus({
+            text: `Pull list ${cleanText} not added. Its master record has a ${problems.join(' and a ')}. Paste the full line from the email instead, or ask an admin to fix it.`,
+            type: 'error',
+          });
+          return;
+        }
         const newItem: DispatchItem = {
           pull_list_no: masterItem.pull_list_no,
           id_number: masterItem.id_number || '',
-          kit_type: masterItem.kit_type || '',
-          workcell: masterItem.workcell || '',
+          kit_type: kit.value,
+          workcell: cell.value,
           parts: masterItem.parts || 1
         };
         setItems((prev) => [newItem, ...prev]);
@@ -337,16 +353,7 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
     setManualModalOpen(false);
     setManualError(null);
     setPullListInput('');
-
-    // Ask to add to master database (strip _pending suffix so master has clean pull list)
-    try {
-      databaseService.importMasterData([{
-        ...newItem,
-        pull_list_no: cleanNo
-      }]);
-    } catch (err) {
-      console.error('Failed to auto-cache to master data:', err);
-    }
+    // The main process adds it to the pull list master when the dispatch is saved.
   };
 
   const handleOpenManualModal = () => {
@@ -460,17 +467,6 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
       if (res && res.id) {
         setDispatch((prev) => ({ ...prev, id: res.id, dc_no: res.dc_no }));
         setSaveStatus({ text: `Dispatch ${res.dc_no} saved successfully!`, type: 'success' });
-        
-        // Update local settings vehicles list if new truck number added
-        if (dispatch.vehicle_no && settings) {
-          const cleanNo = dispatch.vehicle_no.trim().toUpperCase();
-          const currentList = settings.vehiclesList || [];
-          if (!currentList.some((v) => v.trim().toUpperCase() === cleanNo)) {
-            setSettings((prevSettings) =>
-              prevSettings ? { ...prevSettings, vehiclesList: [...(prevSettings.vehiclesList || []), cleanNo] } : prevSettings
-            );
-          }
-        }
 
         // Redirect to active pipeline if this is a newly created dispatch
         if (!editId) {
@@ -482,7 +478,7 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
       }
       return null;
     } catch (err: any) {
-      setSaveStatus({ text: `Save failed: ${err.message || err}`, type: 'error' });
+      setSaveStatus({ text: `Save failed: ${parseIpcError(err).message}`, type: 'error' });
       return null;
     } finally {
       setLoading(false);
@@ -772,6 +768,8 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
         }}
         manualItem={manualItem}
         onChange={setManualItem}
+        kitTypes={settings?.kitTypesList || []}
+        workcells={settings?.workcellsList || []}
         onSubmit={handleManualItemSave}
         manualError={manualError}
       />

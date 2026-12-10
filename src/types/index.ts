@@ -40,6 +40,9 @@ export interface AppSettings {
   verifiersList: string[];
   vehiclesList: string[];
   vehicleSizesList?: string[];
+  /** Pasted pull lists must use one of these (checked case-insensitively). Empty list = not checked. */
+  kitTypesList?: string[];
+  workcellsList?: string[];
   defaultAddress: string;
   defaultSupplier: string;
   defaultScanner: string;

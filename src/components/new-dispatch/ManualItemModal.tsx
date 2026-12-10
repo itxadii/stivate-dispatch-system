@@ -21,7 +21,16 @@ interface ManualItemModalProps {
   }>>;
   onSubmit: (e: React.FormEvent) => void;
   manualError: string | null;
+  /** Admin-managed lists from Settings. */
+  kitTypes: string[];
+  workcells: string[];
 }
+
+/** Keeps a value that isn't on the list visible (e.g. prefilled), marked as such. */
+const withCurrent = (list: string[], current: string) =>
+  current && !list.some((v) => v.trim().toUpperCase() === current.trim().toUpperCase())
+    ? [{ value: current, label: `${current} (not in list)` }, ...list.map((v) => ({ value: v, label: v }))]
+    : list.map((v) => ({ value: v, label: v }));
 
 export const ManualItemModal: React.FC<ManualItemModalProps> = ({
   isOpen,
@@ -30,6 +39,8 @@ export const ManualItemModal: React.FC<ManualItemModalProps> = ({
   onChange,
   onSubmit,
   manualError,
+  kitTypes,
+  workcells,
 }) => {
   return (
     <Modal
@@ -48,14 +59,14 @@ export const ManualItemModal: React.FC<ManualItemModalProps> = ({
           <div className="alert alert-warning p-3 text-xs leading-relaxed">
             <AlertCircle size={16} className="text-amber-500 shrink-0 mt-0.5" />
             <p>
-              Pull List <strong>{manualItem.pull_list_no}</strong> was not found in SAP Master records. Please input details manually. It will also be indexed to database automatically.
+              Pull List <strong>{manualItem.pull_list_no}</strong> was not found in SAP Master records. Please input details manually. It is added to the master records when the dispatch is saved.
             </p>
           </div>
         ) : (
           <div className="alert alert-info p-3 text-xs leading-relaxed">
             <AlertCircle size={16} className="text-brand-700 shrink-0 mt-0.5" />
             <p>
-              Please enter the details of the Pull List manually below. This will also cache the item in the database for future scans.
+              Please enter the details of the Pull List manually below. Kit type and workcell come from the lists in Settings.
             </p>
           </div>
         )}
@@ -90,26 +101,32 @@ export const ManualItemModal: React.FC<ManualItemModalProps> = ({
           <label className="field-label">
             Kit type <span className="text-slate-400 font-normal">(optional)</span>
           </label>
-          <input
-            type="text"
-            placeholder="Optional"
+          <select
             value={manualItem.kit_type || ''}
             onChange={(e) => onChange((prev) => ({ ...prev, kit_type: e.target.value }))}
             className="input"
-          />
+          >
+            <option value="">None</option>
+            {withCurrent(kitTypes, manualItem.kit_type || '').map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
         </div>
 
         <div>
           <label className="field-label">
             Workcell <span className="text-slate-400 font-normal">(optional)</span>
           </label>
-          <input
-            type="text"
-            placeholder="Optional"
+          <select
             value={manualItem.workcell || ''}
             onChange={(e) => onChange((prev) => ({ ...prev, workcell: e.target.value }))}
             className="input"
-          />
+          >
+            <option value="">None</option>
+            {withCurrent(workcells, manualItem.workcell || '').map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
         </div>
 
         <div>

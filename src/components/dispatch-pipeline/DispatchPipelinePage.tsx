@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { databaseService, settingsService } from '../../services/ipc';
+import { databaseService, parseIpcError, settingsService } from '../../services/ipc';
 import type { Dispatch, PipelineStats } from '../../types';
 import type { ButtonStatus } from '../animations';
 import { PipelineStatCards } from './PipelineStatCards';
@@ -7,6 +7,7 @@ import { PipelineFilterBar } from './PipelineFilterBar';
 import { PipelineTable } from './PipelineTable';
 import { CreateDispatchModal } from './CreateDispatchModal';
 import { DeleteDispatchModal } from './DeleteDispatchModal';
+import { listedVehicleOrEmpty } from '../../utils/vehicles';
 
 export interface DispatchPipelineProps {
   onEditDispatch: (id: number) => void;
@@ -134,7 +135,7 @@ export const DispatchPipelinePage: React.FC<DispatchPipelineProps> = ({
     setNewDispatch({
       dc_no: '',
       date: dateStr,
-      vehicle_no: settings?.defaultVehicleNo || '',
+      vehicle_no: listedVehicleOrEmpty(settings?.vehiclesList, settings?.defaultVehicleNo),
       vehicle_size: '32 ft',
       supplier_name: settings?.defaultSupplier || '',
       address: (settings?.defaultAddress && settings.defaultAddress.toUpperCase() !== 'AS PER LIST')
@@ -188,17 +189,6 @@ export const DispatchPipelinePage: React.FC<DispatchPipelineProps> = ({
       if (res && res.id) {
         setCreateStatus('success');
 
-        // Update local settings vehicles list if new truck number added
-        if (newDispatch.vehicle_no && settings) {
-          const cleanNo = newDispatch.vehicle_no.trim().toUpperCase();
-          const currentList = settings.vehiclesList || [];
-          if (!currentList.some((v: string) => v.trim().toUpperCase() === cleanNo)) {
-            setSettings((prevSettings: any) =>
-              prevSettings ? { ...prevSettings, vehiclesList: [...(prevSettings.vehiclesList || []), cleanNo] } : prevSettings
-            );
-          }
-        }
-
         setTimeout(async () => {
           setIsNewModalOpen(false);
           setCreateStatus('idle');
@@ -213,7 +203,7 @@ export const DispatchPipelinePage: React.FC<DispatchPipelineProps> = ({
     } catch (err: any) {
       console.error(err);
       setCreateStatus('error');
-      setFormError(`Creation failed: ${err.message || err}`);
+      setFormError(`Creation failed: ${parseIpcError(err).message}`);
       setTimeout(() => setCreateStatus('idle'), 1500);
     }
   };

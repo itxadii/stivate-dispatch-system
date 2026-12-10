@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal } from '../Modal';
+import { vehicleOptions } from '../../utils/vehicles';
 import { AnimatedStatusButton } from '../animations';
 import type { ButtonStatus } from '../animations';
 
@@ -67,21 +68,22 @@ export const CreateDispatchModal: React.FC<CreateDispatchModalProps> = ({
 
           <div>
             <label className="field-label">Vehicle number</label>
-            <input
-              type="text"
+            {/* Pick-list only: vehicles are managed by an admin in Settings. */}
+            <select
               name="vehicle_no"
-              placeholder="e.g. MH-12-QW-1234"
-              list="pipeline-vehicles-datalist"
               value={newDispatch.vehicle_no}
               onChange={onChange}
               required
-              className="input uppercase"
-            />
-            <datalist id="pipeline-vehicles-datalist">
-              {(settings?.vehiclesList || []).map((opt: string, i: number) => (
-                <option key={i} value={opt} />
+              className="input"
+            >
+              <option value="">Select vehicle</option>
+              {vehicleOptions(settings?.vehiclesList, newDispatch.vehicle_no).map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
-            </datalist>
+            </select>
+            {!(settings?.vehiclesList || []).length && (
+              <p className="field-hint">No vehicles yet. An admin adds them in Settings under Vehicle numbers.</p>
+            )}
           </div>
 
           <div>

@@ -20,6 +20,31 @@ Related: [plan](MULTI_WAREHOUSE_ONLINE_PLAN.md) · [infrastructure](INFRASTRUCTU
 
 ---
 
+## 2026-12-11 (late): pick-lists for vehicles, kit types and workcells (dev only)
+
+### Done
+- **Vehicle number** is now a dropdown in both dispatch forms; nobody can type a new one. Admins manage the list in Settings.
+  - The main process refuses a vehicle that isn't on the list (`VEHICLE_NOT_LISTED`).
+  - Saving a dispatch no longer adds typed numbers to the list.
+  - An older dispatch keeps its vehicle even if it was removed from the list.
+- **Kit types and workcells:** two new lists in Settings, seeded with the values in real use (KanBan, BoxBuild, SMT; B26-MELLANOX, B1800-MELLANOX, MELLANOX-B1600).
+  - A pasted pull list line, or a pull list found in the master, is refused if either value isn't on the lists. The line stays in the box to fix.
+  - Values are stored in the list's spelling, so a pasted "kanban" is saved as "KanBan".
+  - The manual-entry dialog uses dropdowns. Blank is allowed for description-only lines.
+  - The main process checks the same rules on save (`KIT_TYPE_NOT_LISTED`, `WORKCELL_NOT_LISTED`). Older items keep their values.
+  - An empty list turns that check off.
+- **Fixed:** since the role checks, pasting as an operator silently failed to add the pull list to the master, because that went through the admin-only bulk import. The main process now adds saved pull lists to the master itself, for any role.
+- **Plan:** [pallets per workcell](WORKCELL_PALLETS_PLAN.md), including how to get pallets from units (pallet factors per kit type).
+
+### Verified
+- `npm run test:auth`: 58/58, including the new vehicle, kit type, workcell and master rules.
+- In the real app:
+  - The operator's vehicle field is a dropdown.
+  - A pasted "kanban" line was added as KanBan.
+  - A "Kanbn" line was refused with the list shown.
+
+---
+
 ## 2026-12-11 (evening): desktop area codes and offline login (dev only)
 
 Built from [AREA_CODE_AND_LOGIN_PLAN.md](AREA_CODE_AND_LOGIN_PLAN.md). Nothing was released and the prod line is unchanged.

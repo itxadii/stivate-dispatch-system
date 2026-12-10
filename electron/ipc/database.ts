@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import * as path from 'path';
 import * as fs from 'fs';
-import { loadSettings, saveSettings } from './settings';
+import { loadSettings } from './settings';
 
 let dbInstance: any | null = null;
 let currentDbPath = '';
@@ -287,6 +287,47 @@ export const generateDCNumber = (dateStr: string): string => {
  * `actor` is the signed-in user's display name, set by the main process from the
  * session. Values the screen sends for created_by are ignored.
  */
+const normName = (v: unknown) => String(v ?? '').trim().toUpperCase();
+
+/**
+ * Vehicle numbers come only from the admin-managed list (Settings > Vehicle numbers).
+ * An existing dispatch may keep the vehicle it already has, even if it was later removed from the list.
+ */
+const assertListedVehicle = (vehicleNo: unknown, savedVehicleNo?: string) => {
+  const v = normName(vehicleNo);
+  if (!v) throw new Error('VEHICLE_REQUIRED: Select a vehicle number.');
+  if (savedVehicleNo && normName(savedVehicleNo) === v) return;
+  const listed = (loadSettings().vehiclesList || []).some((x: string) => normName(x) === v);
+  if (!listed) {
+    throw new Error(`VEHICLE_NOT_LISTED: ${v} is not in the vehicle list. Ask an admin to add it in Settings.`);
+  }
+};
+
+const baseNo = (pullListNo: unknown) => String(pullListNo ?? '').replace(/_pending$/, '').trim().toUpperCase();
+
+/**
+ * Kit type and workcell must come from the admin-managed lists (Settings). An item that is
+ * already saved on this dispatch with the same values may stay as it is (older data).
+ * A blank value is allowed (manual description lines); an empty list turns the check off.
+ */
+const assertListedItems = (items: any[], savedItems: any[]) => {
+  const s = loadSettings();
+  const kits = (s.kitTypesList || []).map(normName);
+  const cells = (s.workcellsList || []).map(normName);
+  const saved = new Set(savedItems.map((i) => `${baseNo(i.pull_list_no)}|${normName(i.kit_type)}|${normName(i.workcell)}`));
+  for (const it of items) {
+    const kit = normName(it.kit_type);
+    const cell = normName(it.workcell);
+    if (saved.has(`${baseNo(it.pull_list_no)}|${kit}|${cell}`)) continue;
+    if (kit && kits.length && !kits.includes(kit)) {
+      throw new Error(`KIT_TYPE_NOT_LISTED: Pull list ${baseNo(it.pull_list_no)} has kit type ${it.kit_type}, which is not in the kit type list.`);
+    }
+    if (cell && cells.length && !cells.includes(cell)) {
+      throw new Error(`WORKCELL_NOT_LISTED: Pull list ${baseNo(it.pull_list_no)} has workcell ${it.workcell}, which is not in the workcell list.`);
+    }
+  }
+};
+
 export const saveDispatch = (dispatch: any, items: any[], actor = 'system') => {
   const db = getDb();
   const runTransaction = db.transaction(() => {
@@ -300,6 +341,15 @@ export const saveDispatch = (dispatch: any, items: any[], actor = 'system') => {
         dispatchId = existing.id;
       }
     }
+
+    const savedVehicle = dispatchId
+      ? (db.prepare('SELECT vehicle_no FROM dispatches WHERE id = ?').get(dispatchId) as { vehicle_no?: string } | undefined)?.vehicle_no
+      : undefined;
+    assertListedVehicle(dispatch.vehicle_no, savedVehicle);
+    const savedItems = dispatchId
+      ? db.prepare('SELECT pull_list_no, kit_type, workcell FROM dispatch_items WHERE dispatch_id = ?').all(dispatchId)
+      : [];
+    assertListedItems(items || [], savedItems as any[]);
 
     if (dispatchId) {
       const existing = db.prepare('SELECT status, date, dc_no FROM dispatches WHERE id = ?').get(dispatchId) as { status?: string; date?: string; dc_no?: string } | undefined;
@@ -407,30 +457,22 @@ export const saveDispatch = (dispatch: any, items: any[], actor = 'system') => {
       );
     }
 
+    // Remember real pull lists (with an ID number) so a later scan of the number alone finds them.
+    // Only checked values get here, and this runs for any role (bulk master import stays admin-only).
+    const cacheMaster = db.prepare(`
+      INSERT OR REPLACE INTO pull_list_master (pull_list_no, id_number, kit_type, workcell, parts, barcode)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    for (const item of items) {
+      const no = baseNo(item.pull_list_no);
+      if (!no || !String(item.id_number || '').trim()) continue;
+      cacheMaster.run(no, String(item.id_number).trim(), item.kit_type || '', item.workcell || '', Number(item.parts) || 0, no);
+    }
+
     logAudit(
       dispatch.id ? 'UPDATE_DISPATCH' : 'CREATE_DISPATCH',
       `Saved dispatch ${dcNo} with ${items.length} items.`
     );
-
-    // Auto-add new vehicle number to database settings dropdown if not already present
-    if (dispatch.vehicle_no) {
-      try {
-        const cleanVehicleNo = String(dispatch.vehicle_no).trim().toUpperCase();
-        if (cleanVehicleNo) {
-          const currentSettings = loadSettings();
-          const vehicles = currentSettings.vehiclesList || [];
-          if (!vehicles.some((v: string) => String(v).trim().toUpperCase() === cleanVehicleNo)) {
-            const updatedVehicles = [...vehicles, cleanVehicleNo];
-            saveSettings({
-              ...currentSettings,
-              vehiclesList: updatedVehicles,
-            });
-          }
-        }
-      } catch (e) {
-        console.error('Failed to auto-save new vehicle number to settings:', e);
-      }
-    }
 
     return { id: dispatchId, dc_no: dcNo };
   });

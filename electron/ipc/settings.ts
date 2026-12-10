@@ -47,6 +47,9 @@ export interface AppSettings {
   verifiersList: string[];
   vehiclesList: string[];
   vehicleSizesList?: string[];
+  /** Pasted pull lists must use one of these (checked case-insensitively). Empty list = not checked. */
+  kitTypesList?: string[];
+  workcellsList?: string[];
 
   defaultAddress: string;
   defaultSupplier: string;
@@ -164,6 +167,9 @@ export const getDefaultSettings = (): AppSettings => {
       'MH-12-QW-1234',
       'MH-14-ER-5678',
     ],
+
+    kitTypesList: ['KanBan', 'BoxBuild', 'SMT'],
+    workcellsList: ['B26-MELLANOX', 'B1800-MELLANOX', 'MELLANOX-B1600'],
 
     vehicleSizesList: [
       '32 ft',

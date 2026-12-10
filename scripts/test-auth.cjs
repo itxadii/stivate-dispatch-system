@@ -17,6 +17,7 @@ const dist = (m) => require(path.join(repo, 'dist-electron', 'ipc', m));
 const db = dist('database.js');
 const auth = dist('auth.js');
 const { financialYear } = dist('printer.js');
+const settingsMod = dist('settings.js');
 
 let pass = 0, fail = 0;
 const ok = (cond, msg, extra = '') => { cond ? pass++ : fail++; console.log(`  ${cond ? 'PASS' : 'FAIL'} ${msg}`, extra); };
@@ -24,7 +25,7 @@ const throwsCode = (fn, code) => { try { fn(); return `no error (expected ${code
 const today = () => { const d = new Date(); return `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
 // The app stores dispatch dates in local time (no Z), so the test does too.
 const localIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19); };
-const sample = (extra = {}) => ({ date: localIso(), vehicle_no: 'MH12AB1234', supplier_name: 'MAHADEV', address: 'X', total_pallets: 4, total_parts: 10, status: 'loading', created_by: 'SPOOFED', ...extra });
+const sample = (extra = {}) => ({ date: localIso(), vehicle_no: 'MH-12-QW-1234', supplier_name: 'MAHADEV', address: 'X', total_pallets: 4, total_parts: 10, status: 'loading', created_by: 'SPOOFED', ...extra });
 
 try {
   auth.initAuth();
@@ -116,7 +117,36 @@ try {
   db.getDb(); // reopening runs the migrations again
   ok(auth.getStatus().setupRequired === false && auth.getStatus().areaCode === 'FWH', 'reopening the database keeps setup (migrations are idempotent)');
 
-  console.log('10. Challan financial year');
+  console.log('10. Vehicle numbers come only from the list');
+  const listBefore = settingsMod.loadSettings().vehiclesList.slice();
+  ok(listBefore.includes('MH-12-QW-1234'), 'default vehicle list is in place', `(${listBefore.length} vehicles)`);
+  ok(throwsCode(() => db.saveDispatch(sample({ vehicle_no: 'MH-99-ZZ-0001' }), [], 'Aditya'), 'VEHICLE_NOT_LISTED') === true, 'a typed vehicle that is not on the list is refused');
+  ok(throwsCode(() => db.saveDispatch(sample({ vehicle_no: '  ' }), [], 'Aditya'), 'VEHICLE_REQUIRED') === true, 'a blank vehicle is refused');
+  const dv = db.saveDispatch(sample({ vehicle_no: 'mh-14-er-5678' }), [], 'Aditya');
+  ok(!!dv.id, 'a listed vehicle is accepted (any case)');
+  ok(JSON.stringify(settingsMod.loadSettings().vehiclesList) === JSON.stringify(listBefore), 'saving a dispatch never adds to the vehicle list');
+  const legacy = db.getDb().prepare("SELECT id, dc_no FROM dispatches WHERE vehicle_no = 'MH01'").get(); // section 9 reopened the database
+  ok(!!db.saveDispatch({ ...sample({ vehicle_no: 'MH01' }), id: legacy.id, dc_no: legacy.dc_no }, [], 'Aditya').id, 'an old dispatch keeps a vehicle that is no longer on the list');
+  ok(throwsCode(() => db.saveDispatch({ ...sample({ vehicle_no: 'MH02' }), id: legacy.id, dc_no: legacy.dc_no }, [], 'Aditya'), 'VEHICLE_NOT_LISTED') === true, '…but cannot switch to another unlisted vehicle');
+
+  console.log('11. Kit types and workcells come only from the lists');
+  const item = (extra = {}) => ({ pull_list_no: 'M546_pending', id_number: '369528', kit_type: 'KanBan', workcell: 'B26-MELLANOX', parts: 3, ...extra });
+  const dk = db.saveDispatch(sample(), [item({ kit_type: 'kanban', workcell: 'b26-mellanox' })], 'Aditya');
+  ok(!!dk.id, 'listed kit type and workcell accepted (any case)');
+  ok(throwsCode(() => db.saveDispatch(sample(), [item({ pull_list_no: 'X1', kit_type: 'jkkbkjbk' })], 'Aditya'), 'KIT_TYPE_NOT_LISTED') === true, 'unknown kit type refused');
+  ok(throwsCode(() => db.saveDispatch(sample(), [item({ pull_list_no: 'X2', workcell: 'kjb' })], 'Aditya'), 'WORKCELL_NOT_LISTED') === true, 'unknown workcell refused');
+  ok(!!db.saveDispatch(sample(), [item({ pull_list_no: 'EMPTY CRATES', id_number: '', kit_type: '', workcell: '' })], 'Aditya').id, 'a description-only line without kit type or workcell is allowed');
+  const s2 = db.getDb();
+  const master = s2.prepare("SELECT * FROM pull_list_master WHERE pull_list_no = 'M546'").get();
+  ok(master && master.workcell === 'b26-mellanox' && master.id_number === '369528', 'a saved pull list is added to the master (without _pending), for any role');
+  ok(!s2.prepare("SELECT 1 FROM pull_list_master WHERE pull_list_no = 'EMPTY CRATES'").get(), 'description-only lines are not added to the master');
+  // an older dispatch that already holds an unlisted value can still be saved unchanged
+  const old = db.saveDispatch(sample(), [], 'Aditya');
+  s2.prepare("INSERT INTO dispatch_items (dispatch_id, pull_list_no, id_number, kit_type, workcell, parts) VALUES (?, 'OLD1', '1', 'jkkbkjbk', 'kjb', 1)").run(old.id);
+  ok(!!db.saveDispatch({ ...sample(), id: old.id, dc_no: old.dc_no }, [item({ pull_list_no: 'OLD1', id_number: '1', kit_type: 'jkkbkjbk', workcell: 'kjb' })], 'Aditya').id, 'an older item keeps values that are not on the lists');
+  ok(throwsCode(() => db.saveDispatch({ ...sample(), id: old.id, dc_no: old.dc_no }, [item({ pull_list_no: 'OLD2', id_number: '1', kit_type: 'jkkbkjbk', workcell: 'kjb' })], 'Aditya'), 'KIT_TYPE_NOT_LISTED') === true, '…but a new item with them is refused');
+
+  console.log('12. Challan financial year');
   ok(financialYear('2026-12-08T10:00:00') === '2026-27' && financialYear('2027-03-31T23:00:00') === '2026-27' && financialYear('2027-04-01T00:05:00') === '2027-28', 'April–March financial year', '(2026-12-08 → 2026-27, 2027-04-01 → 2027-28)');
 } catch (e) {
   fail++;

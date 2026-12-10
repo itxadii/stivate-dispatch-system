@@ -17,6 +17,10 @@ interface LogisticsDropdownOptionsProps {
   setVehiclesRaw: (val: string) => void;
   vehicleSizesRaw: string;
   setVehicleSizesRaw: (val: string) => void;
+  kitTypesRaw: string;
+  setKitTypesRaw: (val: string) => void;
+  workcellsRaw: string;
+  setWorkcellsRaw: (val: string) => void;
   saving: boolean;
   isUnlocked: boolean;
 }
@@ -36,6 +40,10 @@ export const LogisticsDropdownOptions: React.FC<LogisticsDropdownOptionsProps> =
   setVehiclesRaw,
   vehicleSizesRaw,
   setVehicleSizesRaw,
+  kitTypesRaw,
+  setKitTypesRaw,
+  workcellsRaw,
+  setWorkcellsRaw,
   saving,
   isUnlocked,
 }) => {
@@ -222,6 +230,40 @@ export const LogisticsDropdownOptions: React.FC<LogisticsDropdownOptionsProps> =
                 <option key={i} value={opt}>{opt}</option>
               ))}
             </select>
+          </div>
+        </div>
+
+        {/* Kit types list */}
+        <div className="panel flex flex-col gap-3">
+          <div>
+            <label className="field-label">Kit types</label>
+            <span className="field-hint block -mt-1 mb-2">
+              One per line. A pasted pull list with any other kit type is refused. Leave empty to turn the check off.
+            </span>
+            <textarea
+              value={kitTypesRaw}
+              onChange={(e) => setKitTypesRaw(e.target.value)}
+              rows={5}
+              placeholder="KanBan&#10;BoxBuild&#10;SMT"
+              className="input bg-white"
+            />
+          </div>
+        </div>
+
+        {/* Workcells list */}
+        <div className="panel flex flex-col gap-3">
+          <div>
+            <label className="field-label">Workcells</label>
+            <span className="field-hint block -mt-1 mb-2">
+              One per line. A pasted pull list with any other workcell is refused. Leave empty to turn the check off.
+            </span>
+            <textarea
+              value={workcellsRaw}
+              onChange={(e) => setWorkcellsRaw(e.target.value)}
+              rows={5}
+              placeholder="B26-MELLANOX&#10;B1800-MELLANOX"
+              className="input bg-white"
+            />
           </div>
         </div>
       </div>

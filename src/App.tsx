@@ -115,9 +115,13 @@ function MainApp() {
     setEditDispatchId(null);
   };
 
+  // Never show a page the role can't open (e.g. after an admin changes someone's role).
+  const minRole = TAB_MIN_ROLE[activeTab as keyof typeof TAB_MIN_ROLE];
+  const tab = minRole && !can(minRole) ? 'dashboard' : activeTab;
+
   // Tab Title helper
   const getTabTitle = () => {
-    switch (activeTab) {
+    switch (tab) {
       case 'dashboard':
         return 'Dashboard';
       case 'new-dispatch':
@@ -137,18 +141,13 @@ function MainApp() {
 
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
-  // Never leave someone on a page their role can't open (e.g. after an admin changes their role).
-  const minRole = TAB_MIN_ROLE[activeTab as keyof typeof TAB_MIN_ROLE];
-  useEffect(() => {
-    if (minRole && !can(minRole)) setActiveTab('dashboard');
-  }, [minRole, can]);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-100 font-sans relative">
       {/* Desktop Sidebar */}
       <div className="hidden md:flex h-full">
         <Sidebar
-          activeTab={activeTab}
+          activeTab={tab}
           setActiveTab={(tab) => {
             if (tab !== 'new-dispatch') {
               setEditDispatchId(null);
@@ -170,7 +169,7 @@ function MainApp() {
           />
           <div className="relative flex-1 max-w-xs w-full bg-white h-full z-50 shadow-2xl">
             <Sidebar
-              activeTab={activeTab}
+              activeTab={tab}
               setActiveTab={(tab) => {
                 if (tab !== 'new-dispatch') {
                   setEditDispatchId(null);
@@ -196,7 +195,7 @@ function MainApp() {
 
         {/* Content Body */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {activeTab === 'dashboard' && (
+          {tab === 'dashboard' && (
             <Dashboard 
               setActiveTab={(tab) => {
                 setPreviousTab(activeTab);
@@ -205,7 +204,7 @@ function MainApp() {
               onEditDispatch={handleEditDispatch} 
             />
           )}
-          {activeTab === 'new-dispatch' && (
+          {tab === 'new-dispatch' && (
             <NewDispatch
               editId={editDispatchId}
               onClearEditId={handleClearEditId}
@@ -216,20 +215,20 @@ function MainApp() {
               previousTab={previousTab}
             />
           )}
-          {activeTab === 'pipeline' && (
+          {tab === 'pipeline' && (
             <DispatchPipeline
               onEditDispatch={handleEditDispatch}
               triggerNewDispatch={triggerNewDispatch}
               onNewDispatchTriggered={() => setTriggerNewDispatch(false)}
             />
           )}
-          {activeTab === 'completed' && (
+          {tab === 'completed' && (
             <DispatchHistory onEditDispatch={handleEditDispatch} />
           )}
-          {activeTab === 'reports' && (
+          {tab === 'reports' && (
             <Reports />
           )}
-          {activeTab === 'settings' && (
+          {tab === 'settings' && (
             <Settings onSettingsSaved={fetchSettings} />
           )}
         </main>
