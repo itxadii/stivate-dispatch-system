@@ -10,8 +10,8 @@ import {
   type DispatchStatus,
   type UpdateDispatchInput,
 } from '@dispatch/shared';
-import { assertCanRead, assertCanWrite, assertWarehouseAdmin, isAdmin, readableWarehouses } from '../auth';
-import { ApiError, notFound, type AuthUser, type Db } from '../core';
+import { assertCanRead, assertCanWrite, assertShiftLead, isAdmin, isShiftLead, readableWarehouses } from '../auth';
+import { ApiError, forbidden, notFound, type AuthUser, type Db } from '../core';
 import { auditLogs, dispatches, dispatchItems, warehouses } from '../db/schema';
 import { allocateDcNo, getWarehouse, lockWarehouse, validateReservedDcNo } from './dc';
 
@@ -104,9 +104,10 @@ const assertVersion = (d: DispatchRow, baseVersion: number) => {
   }
 };
 
-/** Completed dispatches are locked except the most recent few (or for admins). */
+/** Completed dispatches: operators can't change them; shift leads only the most recent few; admins any. */
 const assertEditableCompleted = async (tx: Db, user: AuthUser, d: DispatchRow) => {
   if (d.status !== 'completed' || isAdmin(user)) return;
+  if (!isShiftLead(user)) throw forbidden('Only a shift lead or admin can change a completed dispatch');
   const recent = await tx
     .select({ id: dispatches.id })
     .from(dispatches)
@@ -216,6 +217,7 @@ export const changeStatus = async (tx: Db, user: AuthUser, id: string, baseVersi
   if (!forward && !isAdmin(user)) {
     throw new ApiError(409, 'INVALID_STATUS_CHANGE', `A dispatch can't go from ${d.status} to ${status}`);
   }
+  if (status === 'completed' && !isShiftLead(user)) throw forbidden('Only a shift lead or admin can complete a dispatch');
 
   const [row] = await tx
     .update(dispatches)
@@ -234,7 +236,7 @@ export const changeStatus = async (tx: Db, user: AuthUser, id: string, baseVersi
 
 export const deleteDispatch = async (tx: Db, user: AuthUser, id: string, baseVersion: number) => {
   const peek = await loadForWrite(tx, id);
-  assertWarehouseAdmin(user, peek.warehouseId);
+  assertShiftLead(user, peek.warehouseId);
   await lockWarehouse(tx, peek.warehouseId);
   const d = await loadForWrite(tx, id);
   assertVersion(d, baseVersion);

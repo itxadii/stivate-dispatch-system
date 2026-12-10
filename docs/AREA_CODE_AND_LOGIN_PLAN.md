@@ -5,7 +5,14 @@
 - **Login:** each person signs in with their own account and role, fully offline.
 - **Accountability:** every dispatch, print and admin action records who did it and where.
 
-**Status:** plan · **Date:** 2026-12-11 · **Related:** [central system plan](MULTI_WAREHOUSE_ONLINE_PLAN.md), [API](API.md)
+**Status:** built on `dev` (not released) · **Date:** 2026-12-11 · **Related:** [central system plan](MULTI_WAREHOUSE_ONLINE_PLAN.md), [API](API.md), [implementation log](IMPLEMENTATION_LOG.md)
+
+> **Decided (2026-12-11):**
+> - The area code goes in the DC number: `DC-<AREA>-<YYMMDD>-<NNN>`. It's 2–3 letters, chosen at first-run setup, and fixed after that. The area name can be renamed.
+> - The roles are Operator, **Shift lead** and Admin. "Supervisor" stays the name of the dispatch field.
+> - The owner account is `aditya@stivate.com`, an admin on every PC. The owner creates other admins, shift leads and operators. It can't be demoted or deactivated, and it can be recovered with the recovery key shown at setup.
+> - The screen locks after 15 minutes idle. 5 wrong passwords lock the account for 5 minutes.
+> - Built on `dev` only. The prod line is untouched (this replaces recommendation 3 below).
 
 ---
 
@@ -141,7 +148,7 @@ Login protects **the app**, not the database file. Anyone with Windows access to
 |---|---|---|
 | 1 | Include the area code in the DC number (`DC-FWH-261208-001`)? It changes what's printed on challans. | **Yes.** It's the only way numbers stay unique across areas, and it's the same format the central system uses. Tell the consignees about the new format. |
 | 2 | Roles: Operator, Supervisor, Admin? | Keep three levels, but **don't call the middle one "Supervisor"**: the dispatch form already has a "Supervisor" field (a person's name), so the same word would mean two things. Use **"Shift lead"**, and map the roles to the central system as operator → `operator`, shift lead → a new `shift_lead` group, admin → `warehouse_admin`. |
-| 3 | Build into the prod line (next release) or only `dev`? | **Prod line, on a feature branch, released when you choose.** Areas clash today, and the central system needs both features anyway. |
+| 3 | Build into the prod line (next release) or only `dev`? | ~~Prod line, on a feature branch.~~ **Decided: `dev` only for now; prod untouched.** |
 | 4 | Area code for each PC | e.g. `FWH` = F Warehouse, `BWH` = B Warehouse. Need the full list. |
 | 5 | Idle lock time and wrong-password limit | 15 minutes; 5 attempts → 5-minute lock |
 

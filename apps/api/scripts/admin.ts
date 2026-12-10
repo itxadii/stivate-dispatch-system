@@ -9,8 +9,8 @@
  *   npx tsx scripts/admin.ts user:assign <cognito-sub> <email> "<name>" FWH [CHK ...]
  *   npx tsx scripts/admin.ts user:list
  *
- * The user's ROLE comes from their Cognito group (operator / warehouse_admin /
- * viewer / org_admin); this tool only links users to warehouses.
+ * The user's ROLE comes from their Cognito group (operator / shift_lead /
+ * warehouse_admin / viewer / org_admin); this tool only links users to warehouses.
  */
 import { Pool } from '@neondatabase/serverless';
 import { drizzle } from 'drizzle-orm/neon-serverless';

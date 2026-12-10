@@ -13,10 +13,48 @@ Related: [plan](MULTI_WAREHOUSE_ONLINE_PLAN.md) · [infrastructure](INFRASTRUCTU
 |---|---|
 | 0. Security & groundwork | **Dev done**: AWS bootstrap, Neon linked. Secret rotation and GitHub environments still to do. |
 | 1a. Auth + schema + API | **Deployed to AWS dev and staging and verified end to end** (2026-12-11). Prod not deployed. |
-| 1b. Desktop on the central DC system | Not started. The API contract it needs is ready ([API.md §5](API.md#5-sync-protocol-for-the-desktop-app-phase-1b)). |
+| 1b. Desktop on the central DC system | **Area codes + offline login built on `dev`** (2026-12-11, not released). Sync to the API not started; the contract is ready ([API.md §5](API.md#5-sync-protocol-for-the-desktop-app-phase-1b)). |
 | 1c. Migration & pilot | Not started |
 | 2. Next.js management web | Not started |
 | 3. Hardening | Not started |
+
+---
+
+## 2026-12-11 (evening): desktop area codes and offline login (dev only)
+
+Built from [AREA_CODE_AND_LOGIN_PLAN.md](AREA_CODE_AND_LOGIN_PLAN.md). Nothing was released and the prod line is unchanged.
+
+### Done
+- **First-run setup:** pick the area code (2–3 letters, fixed afterwards) and area name, then set the owner password for `aditya@stivate.com`. The setup screen shows a one-time recovery key. Existing dispatches are tagged with the area, and their DC numbers don't change.
+- **DC numbers:** `DC-<AREA>-<YYMMDD>-<NNN>`, e.g. `DC-FWH-261211-001`. The app won't create a dispatch until setup is done. The challan prints `EL/<dc>/<financial year>`.
+- **Sign-in:**
+  - Each person has their own account. Passwords are hashed with scrypt and checked in the main process.
+  - Admins set temporary passwords, which must be changed at first sign-in.
+  - The screen locks after 15 min idle and open work stays under the lock.
+  - 5 wrong passwords lock the account for 5 min.
+- **Roles, checked in the main process on every IPC call (the UI only hides what a role can't use):**
+  - Operator: create and print dispatches, and mark them ready.
+  - Shift lead: also complete and delete dispatches, edit the last 5 completed ones, and use Reports and the fleet PDF export.
+  - Admin: also Settings, users, backups, master import and updates. The SMTP password is hidden from non-admins.
+- **The shared `i3pl@123` password is gone.** Settings and Reports now use roles instead.
+- **Audit:** every row records the user, area and device. Dispatches record `created_by`, `completed_by` and `last_edited_by`, and the detail views show them.
+- **Settings:** Area card (code, editable name, device ID), and a Users table for adding users, changing roles, resetting passwords and deactivating.
+- **API/Cognito aligned:**
+  - New `shift_lead` role and Cognito group.
+  - Completing needs shift lead or higher; so does deleting (it used to need warehouse admin).
+  - Operators can't edit completed dispatches.
+
+### Verified
+- `npm run test:auth`: 43/43, covering the main-process login, roles, lockout, recovery, audit and DC format.
+- API: 26/26 vitest, including the new shift-lead rules.
+- The real Electron app, driven with Playwright against a throwaway data folder: setup → owner → add operator → operator sign-in with forced password change → role-limited UI → lock/unlock.
+  - The operator's save produced `DC-FWH-…-001`.
+  - Main-process checks refused the operator's complete and delete with `FORBIDDEN`.
+
+### Still to do
+- Apply the `shift_lead` Cognito group to dev and staging (`terraform apply`).
+- The challan header still uses the "Warehouse location / header prefix" setting, not the area name.
+- Merge the prod bug-fix branch before this goes to prod.
 
 ---
 

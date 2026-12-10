@@ -62,9 +62,10 @@ locals {
   # Higher precedence number = lower priority in Cognito; the API picks the highest-ranked role anyway.
   groups = {
     org_admin       = { precedence = 1, description = "Everything, every warehouse" }
-    warehouse_admin = { precedence = 2, description = "Manage own warehouse: lookups, masters, devices, deletes" }
-    viewer          = { precedence = 3, description = "Read-only access to every warehouse" }
-    operator        = { precedence = 4, description = "Create and work dispatches in own warehouse" }
+    warehouse_admin = { precedence = 2, description = "Manage own warehouse: lookups, masters, devices" }
+    shift_lead      = { precedence = 3, description = "Own warehouse: complete, delete and edit recent completed dispatches" }
+    viewer          = { precedence = 4, description = "Read-only access to every warehouse" }
+    operator        = { precedence = 5, description = "Create and work dispatches in own warehouse" }
   }
 }
 

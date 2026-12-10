@@ -83,7 +83,8 @@ export const assertCanRead = (user: AuthUser, warehouseId: string, what = 'Resou
   if (!canAccessWarehouse(user, warehouseId)) throw new ApiError(404, 'NOT_FOUND', `${what} not found`);
 };
 
-const WRITE_ROLES: Role[] = ['operator', 'warehouse_admin', 'org_admin'];
+const WRITE_ROLES: Role[] = ['operator', 'shift_lead', 'warehouse_admin', 'org_admin'];
+const SHIFT_LEAD_ROLES: Role[] = ['shift_lead', 'warehouse_admin', 'org_admin'];
 const ADMIN_ROLES: Role[] = ['warehouse_admin', 'org_admin'];
 
 /** Create/edit dispatches, reserve DC numbers, sync. */
@@ -92,7 +93,15 @@ export const assertCanWrite = (user: AuthUser, warehouseId: string) => {
   if (!canAccessWarehouse(user, warehouseId)) throw forbidden('You are not assigned to this warehouse');
 };
 
-/** Delete dispatches, edit lookups/masters, register devices, override status. */
+/** Complete and delete dispatches, edit recent completed ones (same rule as the desktop app). */
+export const assertShiftLead = (user: AuthUser, warehouseId: string) => {
+  if (!SHIFT_LEAD_ROLES.includes(user.role)) throw forbidden('Only a shift lead or admin can do this');
+  if (!canAccessWarehouse(user, warehouseId)) throw forbidden('You are not assigned to this warehouse');
+};
+
+export const isShiftLead = (user: AuthUser) => SHIFT_LEAD_ROLES.includes(user.role);
+
+/** Edit lookups/masters, register devices, move a status backwards. */
 export const assertWarehouseAdmin = (user: AuthUser, warehouseId: string) => {
   if (!ADMIN_ROLES.includes(user.role)) throw forbidden('Only a warehouse admin can do this');
   if (!canAccessWarehouse(user, warehouseId)) throw forbidden('You are not assigned to this warehouse');

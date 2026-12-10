@@ -10,15 +10,16 @@ export { z };
 /* Roles                                                               */
 /* ------------------------------------------------------------------ */
 
-export const ROLES = ['operator', 'warehouse_admin', 'viewer', 'org_admin'] as const;
+export const ROLES = ['operator', 'shift_lead', 'warehouse_admin', 'viewer', 'org_admin'] as const;
 export type Role = (typeof ROLES)[number];
 
 /** Higher number wins when a user is in several Cognito groups. */
 export const ROLE_RANK: Record<Role, number> = {
   operator: 1,
   viewer: 2,
-  warehouse_admin: 3,
-  org_admin: 4,
+  shift_lead: 3,
+  warehouse_admin: 4,
+  org_admin: 5,
 };
 
 /** Roles that can see every warehouse. */

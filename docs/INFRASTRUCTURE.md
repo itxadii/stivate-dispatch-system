@@ -217,7 +217,7 @@ aws cognito-idp admin-create-user --user-pool-id $POOL --username boss@i3pl.com 
 aws cognito-idp admin-add-user-to-group --user-pool-id $POOL --username boss@i3pl.com --group-name org_admin
 ```
 Cognito emails a temporary password. The **role** comes from the Cognito group
-(`operator`, `warehouse_admin`, `viewer`, `org_admin`).
+(`operator`, `shift_lead`, `warehouse_admin`, `viewer`, `org_admin`).
 
 Warehouses and warehouse membership live in the database. Until the Phase 2 admin
 pages exist, use the admin CLI (direct database connection):

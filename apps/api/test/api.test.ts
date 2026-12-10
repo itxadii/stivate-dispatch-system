@@ -6,6 +6,8 @@ const ORG = claims('org-admin', ['org_admin']);
 const OP_A = claims('op-a', ['operator']);
 const OP_B = claims('op-b', ['operator']);
 const ADMIN_A = claims('admin-a', ['warehouse_admin']);
+const LEAD_A = claims('lead-a', ['shift_lead']);
+const LEAD_B = claims('lead-b', ['shift_lead']);
 const VIEWER = claims('viewer', ['viewer']);
 let whA: string;
 let whB: string;
@@ -19,6 +21,8 @@ beforeAll(async () => {
     [OP_A, whA],
     [OP_B, whB],
     [ADMIN_A, whA],
+    [LEAD_A, whA],
+    [LEAD_B, whB],
   ] as const) {
     await t.call('PUT', '/admin/users', ORG, { cognitoSub: who.sub, name: String(who.sub), email: who.email, warehouseIds: [wh] });
   }
@@ -142,37 +146,47 @@ describe('editing rules', () => {
     expect(stale.body.error.code).toBe('VERSION_CONFLICT');
   });
 
-  it('status only moves forward for operators', async () => {
+  it('status only moves forward; operators mark ready, shift leads complete', async () => {
     const d = (await t.call('POST', '/dispatches', OP_A, newDispatch(whA))).body;
     const skip = await t.call('POST', `/dispatches/${d.id}/status`, OP_A, { baseVersion: 1, status: 'completed' });
     expect(skip.body.error.code).toBe('INVALID_STATUS_CHANGE');
     const ready = await t.call('POST', `/dispatches/${d.id}/status`, OP_A, { baseVersion: 1, status: 'ready' });
-    const done = await t.call('POST', `/dispatches/${d.id}/status`, OP_A, { baseVersion: 2, status: 'completed' });
+    expect(ready.status).toBe(200);
+    const opDone = await t.call('POST', `/dispatches/${d.id}/status`, OP_A, { baseVersion: 2, status: 'completed' });
+    expect(opDone.status).toBe(403);
+    expect(opDone.body.error.code).toBe('FORBIDDEN');
+    const done = await t.call('POST', `/dispatches/${d.id}/status`, LEAD_A, { baseVersion: 2, status: 'completed' });
     expect(done.body.status).toBe('completed');
     expect(done.body.completedAt).toBeTruthy();
-    expect(ready.status).toBe(200);
   });
 
-  it('only warehouse admins delete, and deletes are soft', async () => {
-    const d = (await t.call('POST', '/dispatches', OP_A, newDispatch(whA))).body;
-    expect((await t.call('DELETE', `/dispatches/${d.id}?baseVersion=1`, OP_A)).status).toBe(403);
-    expect((await t.call('DELETE', `/dispatches/${d.id}?baseVersion=1`, ADMIN_A)).status).toBe(200);
-    expect((await t.call('GET', `/dispatches/${d.id}`, ADMIN_A)).status).toBe(404);
+  it('shift leads and admins delete, operators cannot, and deletes are soft', async () => {
+    const d1 = (await t.call('POST', '/dispatches', OP_A, newDispatch(whA))).body;
+    const d2 = (await t.call('POST', '/dispatches', OP_A, newDispatch(whA))).body;
+    expect((await t.call('DELETE', `/dispatches/${d1.id}?baseVersion=1`, OP_A)).status).toBe(403);
+    expect((await t.call('DELETE', `/dispatches/${d1.id}?baseVersion=1`, LEAD_A)).status).toBe(200);
+    expect((await t.call('DELETE', `/dispatches/${d2.id}?baseVersion=1`, ADMIN_A)).status).toBe(200);
+    expect((await t.call('GET', `/dispatches/${d1.id}`, ADMIN_A)).status).toBe(404);
+    // A shift lead in another warehouse can't delete here.
+    const d3 = (await t.call('POST', '/dispatches', OP_A, newDispatch(whA))).body;
+    expect((await t.call('DELETE', `/dispatches/${d3.id}?baseVersion=1`, LEAD_B)).status).toBe(403);
   });
 
-  it('locks completed dispatches outside the last 5', async () => {
+  it('completed dispatches: operators locked out, shift leads only the last 5', async () => {
     const done: { id: string }[] = [];
     for (let i = 0; i < 6; i++) {
       const d = (await t.call('POST', '/dispatches', OP_B, newDispatch(whB))).body;
       await t.call('POST', `/dispatches/${d.id}/status`, OP_B, { baseVersion: 1, status: 'ready' });
-      await t.call('POST', `/dispatches/${d.id}/status`, OP_B, { baseVersion: 2, status: 'completed' });
+      await t.call('POST', `/dispatches/${d.id}/status`, LEAD_B, { baseVersion: 2, status: 'completed' });
       done.push(d);
     }
     const oldest = done[0];
-    const r = await t.call('PATCH', `/dispatches/${oldest.id}`, OP_B, { ...newDispatch(whB), baseVersion: 3 });
-    expect(r.body.error.code).toBe('DISPATCH_LOCKED');
     const newest = done[5];
-    expect((await t.call('PATCH', `/dispatches/${newest.id}`, OP_B, { ...newDispatch(whB), baseVersion: 3 })).status).toBe(200);
+    const op = await t.call('PATCH', `/dispatches/${newest.id}`, OP_B, { ...newDispatch(whB), baseVersion: 3 });
+    expect(op.status).toBe(403);
+    const r = await t.call('PATCH', `/dispatches/${oldest.id}`, LEAD_B, { ...newDispatch(whB), baseVersion: 3 });
+    expect(r.body.error.code).toBe('DISPATCH_LOCKED');
+    expect((await t.call('PATCH', `/dispatches/${newest.id}`, LEAD_B, { ...newDispatch(whB), baseVersion: 3 })).status).toBe(200);
   });
 });
 

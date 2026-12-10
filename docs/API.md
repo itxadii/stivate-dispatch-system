@@ -34,8 +34,9 @@ Code: [`apps/api`](../apps/api). Shared request schemas: [`packages/shared`](../
 
 | Role (Cognito group) | Warehouses | Can |
 |---|---|---|
-| `operator` | assigned only | read; create/edit dispatches; move status forward; reserve DC numbers; sync |
-| `warehouse_admin` | assigned only | everything an operator can, plus delete dispatches, change any status, edit lookups, import masters, register/revoke PCs |
+| `operator` | assigned only | read; create/edit dispatches that aren't completed; mark ready; reserve DC numbers; sync |
+| `shift_lead` | assigned only | everything an operator can, plus complete and delete dispatches, and edit the last 5 completed ones |
+| `warehouse_admin` | assigned only | everything a shift lead can, plus edit any completed dispatch, move a status backwards, edit lookups, import masters, register/revoke PCs |
 | `viewer` | all | read only |
 | `org_admin` | all | everything, plus create warehouses and assign users |
 
