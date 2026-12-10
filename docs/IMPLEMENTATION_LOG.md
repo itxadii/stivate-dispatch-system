@@ -33,13 +33,14 @@ Related: [plan](MULTI_WAREHOUSE_ONLINE_PLAN.md) · [infrastructure](INFRASTRUCTU
 - **Dashboard:** a "Pallets by workcell" card for the last 7 days.
 - **Central API:** a `dispatch_workcell_pallets` table (migration `0001_workcell_pallets`) and an optional `workcellPallets` field on create and update.
   - Status changes are checked the same way, and sync pull returns the counts.
-  - **Not deployed.**
+  - **Deployed to AWS dev** (`dev-fb47de8`), with the migration applied to the Neon `dev` branch first. Staging and prod are not deployed.
 - Details: [plan](WORKCELL_PALLETS_PLAN.md).
 
 ### Verified
 - `npm run test:auth`: 79/79. The 21 new checks cover pallets per workcell, the reports and the loading summary.
 - API `vitest`: 32/32 (6 new). The migration runs in the tests against PGlite.
 - Typecheck clean for the app, the main process, the API and shared. No new lint findings except one existing effect pattern.
+- Dev smoke test against the deployed API: 15/15. It now also saves pallets for two workcells and checks that the total is their sum.
 - In the real app: a dispatch with two workcells was blocked from Mark ready until both were counted. The total became 5 (read-only), and the report and dashboard card showed 3 + 2 pallets.
 
 ---

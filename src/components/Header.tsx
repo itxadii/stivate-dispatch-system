@@ -40,16 +40,20 @@ const UserMenu: React.FC = () => {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 h-8 pl-1 pr-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition-colors cursor-pointer"
+        className={`flex items-center gap-2 h-8 pl-1 pr-2 rounded-lg border bg-white transition-colors cursor-pointer whitespace-nowrap ${
+          open ? 'border-brand ring-2 ring-brand-100' : 'border-slate-200 hover:bg-slate-50'
+        }`}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={`${user.displayName}, ${ROLE_LABELS[user.role]}. Account menu`}
+        title={`${user.displayName} · ${ROLE_LABELS[user.role]}`}
       >
-        <span className="w-6 h-6 rounded-md bg-brand text-slate-900 text-2xs font-black grid place-items-center">{initials}</span>
-        <span className="hidden lg:flex flex-col items-start leading-none text-left">
-          <span className="text-xs font-bold text-slate-800 max-w-[10rem] truncate">{user.displayName}</span>
-          <span className="text-2xs text-slate-500 mt-0.5">{ROLE_LABELS[user.role]}</span>
+        <span className="w-6 h-6 rounded-md bg-brand-50 text-brand-700 text-2xs font-black grid place-items-center shrink-0">{initials}</span>
+        <span className="hidden lg:inline text-xs font-bold text-slate-800 max-w-[9rem] truncate">{user.displayName}</span>
+        <span className="hidden xl:inline-flex items-center h-5 px-1.5 rounded-md bg-slate-100 text-2xs font-bold text-slate-600">
+          {ROLE_LABELS[user.role]}
         </span>
-        <ChevronDown size={14} className="text-slate-400" />
+        <ChevronDown size={14} className={`text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (

@@ -78,12 +78,17 @@ try {
   ok(wh.status === 201, 'create warehouse SMK');
   const d = await call('POST', '/dispatches', token, {
     id: randomUUID(), warehouseId: wh.body.id, dispatchedAt: new Date().toISOString(), vehicleNo: 'mh12sm0001',
-    supervisor: 'SMOKE', consigneeAddress: 'Smoke test consignee', totalPallets: 4,
-    items: [{ id: randomUUID(), pullListNo: 'PLSMOKE1', parts: 7, verified: true }],
+    supervisor: 'SMOKE', consigneeAddress: 'Smoke test consignee', totalPallets: 1,
+    items: [
+      { id: randomUUID(), pullListNo: 'PLSMOKE1', workcell: 'WC-A', parts: 5, verified: true },
+      { id: randomUUID(), pullListNo: 'PLSMOKE2', workcell: 'WC-B', parts: 2, verified: true },
+    ],
+    workcellPallets: [{ workcell: 'WC-A', pallets: 3 }, { workcell: 'WC-B', pallets: 1 }],
   });
   ok(d.status === 201 && /^DC-SMK-\d{6}-001$/.test(d.body.dcNo), 'create dispatch → central DC number', d.body?.dcNo);
   const g = await call('GET', `/dispatches/${d.body.id}`, token);
-  ok(g.status === 200 && g.body.items.length === 1, 'read it back with items');
+  ok(g.status === 200 && g.body.items.length === 2, 'read it back with items');
+  ok(g.body.totalPallets === 4 && g.body.workcellPallets?.length === 2, 'pallets per workcell saved; total is their sum', JSON.stringify(g.body.workcellPallets));
   const rep = await call('GET', `/reports/warehouse?warehouseId=${wh.body.id}`, token);
   ok(rep.status === 200 && rep.body.rows[0]?.dispatchCount === 1, 'report endpoint');
   ok((await call('POST', '/client-errors', token, { message: 'smoke test (ignore)', appVersion: run })).status === 204, 'client error report');

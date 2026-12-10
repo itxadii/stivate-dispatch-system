@@ -2,7 +2,7 @@
 
 **Goal:** know how many pallets went to each workcell area, alongside the units already recorded per pull list.
 
-**Status:** built on `dev` (desktop and central API), not released, API not deployed · **Date:** 2026-12-11 · **Related:** [area code and login](AREA_CODE_AND_LOGIN_PLAN.md), [central system plan](MULTI_WAREHOUSE_ONLINE_PLAN.md), [implementation log](IMPLEMENTATION_LOG.md)
+**Status:** built on `dev` (desktop and central API); desktop not released; API deployed to AWS dev only · **Date:** 2026-12-11 · **Related:** [area code and login](AREA_CODE_AND_LOGIN_PLAN.md), [central system plan](MULTI_WAREHOUSE_ONLINE_PLAN.md), [implementation log](IMPLEMENTATION_LOG.md)
 
 ---
 
