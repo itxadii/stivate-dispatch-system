@@ -146,7 +146,54 @@ try {
   ok(!!db.saveDispatch({ ...sample(), id: old.id, dc_no: old.dc_no }, [item({ pull_list_no: 'OLD1', id_number: '1', kit_type: 'jkkbkjbk', workcell: 'kjb' })], 'Aditya').id, 'an older item keeps values that are not on the lists');
   ok(throwsCode(() => db.saveDispatch({ ...sample(), id: old.id, dc_no: old.dc_no }, [item({ pull_list_no: 'OLD2', id_number: '1', kit_type: 'jkkbkjbk', workcell: 'kjb' })], 'Aditya'), 'KIT_TYPE_NOT_LISTED') === true, '…but a new item with them is refused');
 
-  console.log('12. Challan financial year');
+  console.log('12. Pallets per workcell');
+  const B26 = 'B26-MELLANOX', B18 = 'B1800-MELLANOX';
+  const pl = (no, workcell, parts) => item({ pull_list_no: no, id_number: no, workcell, parts });
+  const palletRows = (id) => db.getDb().prepare('SELECT workcell, pallets FROM dispatch_workcell_pallets WHERE dispatch_id = ? ORDER BY UPPER(workcell)').all(id);
+  const totalOf = (id) => db.getDb().prepare('SELECT total_pallets FROM dispatches WHERE id = ?').get(id).total_pallets;
+
+  const w1 = db.saveDispatch(sample({ total_pallets: 3 }), [pl('WA1', B26, 3)], 'Aditya');
+  ok(JSON.stringify(palletRows(w1.id)) === JSON.stringify([{ workcell: B26, pallets: 3 }]), 'one workcell on the truck: all its pallets go there', JSON.stringify(palletRows(w1.id)));
+  const w2items = [pl('WB1', B26, 4), pl('WB2', 'b1800-mellanox', 6)];
+  const w2 = db.saveDispatch(sample({ total_pallets: 1, workcell_pallets: [{ workcell: 'b26-mellanox', pallets: 2 }, { workcell: B18, pallets: 5 }, { workcell: 'SMT-LINE', pallets: 9 }] }), w2items, 'Aditya');
+  ok(totalOf(w2.id) === 7, 'two workcells counted: total pallets is their sum (typed total ignored)', `(total ${totalOf(w2.id)})`);
+  ok(JSON.stringify(palletRows(w2.id)) === JSON.stringify([{ workcell: 'b1800-mellanox', pallets: 5 }, { workcell: B26, pallets: 2 }]), 'counts stored under the pull list spelling; a workcell not on the truck is dropped', JSON.stringify(palletRows(w2.id)));
+  ok(JSON.stringify(db.getDispatch(w2.id).workcell_pallets.map((r) => r.pallets).sort()) === '[2,5]', 'opening the dispatch returns the counts');
+  db.saveDispatch({ ...sample({ total_pallets: 7 }), id: w2.id, dc_no: w2.dc_no }, w2items, 'Aditya');
+  ok(palletRows(w2.id).length === 2 && totalOf(w2.id) === 7, 'saving without the counts (older screens) keeps them');
+  ok(/WORKCELL_PALLETS_MISSING: .*B1800/i.test(throwsCode(() => db.saveDispatch(sample({ status: 'ready', workcell_pallets: [{ workcell: B26, pallets: 2 }] }), w2items, 'Aditya'), 'x')), 'mark ready refused until every workcell has a count');
+  ok(throwsCode(() => db.saveDispatch(sample({ status: 'ready', workcell_pallets: [{ workcell: B26, pallets: 2 }, { workcell: B18, pallets: 0 }] }), w2items, 'Aditya'), 'WORKCELL_PALLETS_MISSING') === true, '…and a count of 0 does not count');
+  for (const bad of [2.5, -1, 'abc', 1000]) {
+    ok(throwsCode(() => db.saveDispatch(sample({ workcell_pallets: [{ workcell: B26, pallets: bad }] }), w2items, 'Aditya'), 'VALIDATION') === true, `pallet count ${JSON.stringify(bad)} refused`);
+  }
+  const ready = db.saveDispatch({ ...sample({ status: 'ready', workcell_pallets: [{ workcell: B26, pallets: 1 }, { workcell: B18, pallets: 1 }] }), id: w2.id, dc_no: w2.dc_no }, w2items, 'Aditya');
+  ok(db.getDispatchStatus(ready.id) === 'ready' && totalOf(w2.id) === 2, 'with every workcell counted it can be marked ready');
+  db.saveDispatch({ ...sample({ is_empty_pallets: 1, total_pallets: 2 }), id: w1.id, dc_no: w1.dc_no }, [], 'Aditya');
+  ok(palletRows(w1.id).length === 0, 'an empty pallet return keeps no workcell counts');
+
+  // Reports on their own day: one single-workcell truck, one counted truck, one from before tracking, one return.
+  const D = '2030-01-15T10:00:00', DAY = '2030-01-15';
+  db.saveDispatch(sample({ date: D, total_pallets: 3 }), [pl('RA1', B26, 3)], 'Aditya');
+  db.saveDispatch(sample({ date: D, status: 'completed', workcell_pallets: [{ workcell: B26, pallets: 2 }, { workcell: B18, pallets: 5 }] }), [pl('RB1', B26, 4), pl('RB2', B18, 6)], 'Aditya');
+  const oldId = Number(db.getDb().prepare("INSERT INTO dispatches (dc_no, date, vehicle_no, supplier_name, address, total_pallets, total_parts, status, created_by) VALUES ('DC-OLD-1', ?, 'MH-12-QW-1234', 'MAHADEV', 'X', 4, 20, 'completed', 'Operator')").run(D).lastInsertRowid);
+  const oldItems = [pl('RC1', B26, 10), pl('RC2', B18, 10)];
+  for (const it of oldItems) db.getDb().prepare('INSERT INTO dispatch_items (dispatch_id, pull_list_no, id_number, kit_type, workcell, parts) VALUES (?, ?, ?, ?, ?, ?)').run(oldId, it.pull_list_no, it.id_number, it.kit_type, it.workcell, it.parts);
+  ok(!!db.saveDispatch({ ...sample({ date: D, status: 'completed', total_pallets: 4 }), id: oldId, dc_no: 'DC-OLD-1' }, oldItems, 'Aditya').id, 'a completed dispatch from before tracking can still be saved without counts');
+  db.saveDispatch(sample({ date: D, is_empty_pallets: 1, total_pallets: 2 }), [], 'Aditya');
+
+  const rep = db.getReportsData('workcell', DAY, DAY);
+  const find = (kind, w) => rep.find((r) => r.kind === kind && (w === undefined || r.workcell.toUpperCase() === w));
+  const r26 = find('workcell', B26), r18 = find('workcell', B18), rNs = find('not_split'), rEr = find('empty_return');
+  ok(r26 && r26.pallets === 5 && r26.units === 17 && r26.trucks === 3 && r26.units_per_pallet === 1.4, `${B26}: 5 pallets, 17 units, 1.4 units per pallet (counted pallets only)`, JSON.stringify(r26));
+  ok(r18 && r18.pallets === 5 && r18.units === 16 && r18.units_per_pallet === 1.2, `${B18}: 5 pallets, 16 units, 1.2 units per pallet`, JSON.stringify(r18));
+  ok(rNs && rNs.pallets === 4 && rNs.trucks === 1 && rEr && rEr.pallets === 2, 'older truck shown as "not split" (4 pallets), return as its own row (2)');
+  ok(rep.reduce((a, r) => a + r.pallets, 0) === 3 + 7 + 4 + 2, 'report pallets add up to the trucks\' total pallets');
+  ok(JSON.stringify(db.getWorkcellPalletSummary(DAY, DAY)) === JSON.stringify(rep), 'dashboard summary matches the report');
+  const ls = db.getReportsData('loading-summary', DAY, DAY);
+  ok(JSON.stringify(ls.map((r) => [r.workcell, r.pallets, r.round])) === JSON.stringify([[B26, 3, 1], [B26, 2, 1], [B18, 5, 0], [`${B26} + ${B18}`, 4, 1], ['GENERAL', 2, 1]]), 'loading summary: one row per workcell with real pallets', JSON.stringify(ls.map((r) => [r.workcell, r.pallets])));
+  ok(/before tracking/.test(ls[3].remark) && ls[4].remark === 'Empty pallet return', 'remarks explain the not-split and return rows');
+
+  console.log('13. Challan financial year');
   ok(financialYear('2026-12-08T10:00:00') === '2026-27' && financialYear('2027-03-31T23:00:00') === '2026-27' && financialYear('2027-04-01T00:05:00') === '2027-28', 'April–March financial year', '(2026-12-08 → 2026-27, 2027-04-01 → 2027-28)');
 } catch (e) {
   fail++;

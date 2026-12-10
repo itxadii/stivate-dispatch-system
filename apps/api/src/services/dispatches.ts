@@ -5,6 +5,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   STATUS_FLOW,
+  planWorkcellPallets,
   type CreateDispatchInput,
   type DispatchItemInput,
   type DispatchStatus,
@@ -12,7 +13,7 @@ import {
 } from '@dispatch/shared';
 import { assertCanRead, assertCanWrite, assertShiftLead, isAdmin, isShiftLead, readableWarehouses } from '../auth';
 import { ApiError, forbidden, notFound, type AuthUser, type Db } from '../core';
-import { auditLogs, dispatches, dispatchItems, warehouses } from '../db/schema';
+import { auditLogs, dispatches, dispatchItems, dispatchWorkcellPallets, warehouses } from '../db/schema';
 import { allocateDcNo, getWarehouse, lockWarehouse, validateReservedDcNo } from './dc';
 
 /** Completed DCs stay editable for this many most-recent completions per warehouse (matches the desktop rule). */
@@ -20,6 +21,7 @@ export const EDITABLE_COMPLETED_WINDOW = 5;
 
 type DispatchRow = typeof dispatches.$inferSelect;
 type ItemRow = typeof dispatchItems.$inferSelect;
+type PalletRow = { workcell: string; pallets: number };
 
 export const serializeItem = (i: ItemRow) => ({
   id: i.id,
@@ -32,7 +34,7 @@ export const serializeItem = (i: ItemRow) => ({
   verifiedAt: i.verifiedAt?.toISOString() ?? null,
 });
 
-export const serializeDispatch = (d: DispatchRow, items?: ItemRow[], warehouseCode?: string) => ({
+export const serializeDispatch = (d: DispatchRow, items?: ItemRow[], warehouseCode?: string, pallets?: PalletRow[]) => ({
   id: d.id,
   warehouseId: d.warehouseId,
   ...(warehouseCode ? { warehouseCode } : {}),
@@ -59,6 +61,7 @@ export const serializeDispatch = (d: DispatchRow, items?: ItemRow[], warehouseCo
   version: d.version,
   changeSeq: d.changeSeq,
   ...(items ? { items: items.map(serializeItem) } : {}),
+  ...(pallets ? { workcellPallets: pallets.map((p) => ({ workcell: p.workcell, pallets: p.pallets })) } : {}),
 });
 
 const audit = (tx: Db, user: AuthUser, warehouseId: string, action: string, entityId: string, diff?: unknown, deviceId?: string | null) =>
@@ -90,11 +93,30 @@ const sumParts = (items: DispatchItemInput[]) => items.reduce((n, i) => n + (i.p
 const loadItems = (tx: Db, dispatchId: string) =>
   tx.select().from(dispatchItems).where(eq(dispatchItems.dispatchId, dispatchId)).orderBy(asc(dispatchItems.position));
 
+const loadPallets = (tx: Db, dispatchId: string): Promise<PalletRow[]> =>
+  tx
+    .select({ workcell: dispatchWorkcellPallets.workcell, pallets: dispatchWorkcellPallets.pallets })
+    .from(dispatchWorkcellPallets)
+    .where(eq(dispatchWorkcellPallets.dispatchId, dispatchId))
+    .orderBy(asc(dispatchWorkcellPallets.workcell));
+
+/** The dispatch with its items and pallets per workcell. */
+const full = async (tx: Db, d: DispatchRow, warehouseCode?: string) =>
+  serializeDispatch(d, await loadItems(tx, d.id), warehouseCode, await loadPallets(tx, d.id));
+
+const savePallets = async (tx: Db, dispatchId: string, rows: PalletRow[]) => {
+  await tx.delete(dispatchWorkcellPallets).where(eq(dispatchWorkcellPallets.dispatchId, dispatchId));
+  if (rows.length) await tx.insert(dispatchWorkcellPallets).values(rows.map((r) => ({ dispatchId, ...r })));
+};
+
 const loadForWrite = async (tx: Db, id: string) => {
   const [d] = await tx.select().from(dispatches).where(eq(dispatches.id, id)).limit(1);
   if (!d || d.deletedAt) throw notFound('Dispatch');
   return d;
 };
+
+const palletsMissing = (missing: string[]) =>
+  new ApiError(409, 'WORKCELL_PALLETS_MISSING', `Enter the pallets for each workcell first: ${missing.join(', ')}`, { missing });
 
 const assertVersion = (d: DispatchRow, baseVersion: number) => {
   if (d.version !== baseVersion) {
@@ -131,8 +153,15 @@ export const createDispatch = async (tx: Db, user: AuthUser, input: CreateDispat
   const [existing] = await tx.select().from(dispatches).where(eq(dispatches.id, input.id)).limit(1);
   if (existing) {
     if (existing.warehouseId !== input.warehouseId) throw new ApiError(409, 'ID_CONFLICT', 'Dispatch id already used');
-    return serializeDispatch(existing, await loadItems(tx, existing.id));
+    return full(tx, existing);
   }
+  const pallets = planWorkcellPallets({
+    items: input.items,
+    provided: input.workcellPallets,
+    saved: [],
+    totalPallets: input.totalPallets,
+    isEmptyReturn: input.isEmptyPallets,
+  });
 
   const w = await getWarehouse(tx, input.warehouseId);
   const dispatchedAt = new Date(input.dispatchedAt);
@@ -151,7 +180,7 @@ export const createDispatch = async (tx: Db, user: AuthUser, input: CreateDispat
       vehicleSize: input.vehicleSize,
       supervisor: input.supervisor,
       consigneeAddress: input.consigneeAddress,
-      totalPallets: input.totalPallets,
+      totalPallets: pallets.total,
       totalParts: sumParts(input.items),
       particular: input.particular,
       scanningBy: input.scanningBy ?? null,
@@ -164,8 +193,9 @@ export const createDispatch = async (tx: Db, user: AuthUser, input: CreateDispat
     .returning();
 
   if (input.items.length) await tx.insert(dispatchItems).values(itemRows(row.id, input.items, user));
+  await savePallets(tx, row.id, pallets.rows);
   await audit(tx, user, w.id, 'dispatch.create', row.id, { dcNo }, input.deviceId);
-  return serializeDispatch(row, await loadItems(tx, row.id));
+  return full(tx, row);
 };
 
 export const updateDispatch = async (tx: Db, user: AuthUser, id: string, input: UpdateDispatchInput) => {
@@ -177,6 +207,13 @@ export const updateDispatch = async (tx: Db, user: AuthUser, id: string, input: 
   await assertEditableCompleted(tx, user, d);
 
   const before = new Map((await loadItems(tx, id)).map((i) => [i.id, i]));
+  const pallets = planWorkcellPallets({
+    items: input.items,
+    provided: input.workcellPallets,
+    saved: await loadPallets(tx, id),
+    totalPallets: input.totalPallets,
+    isEmptyReturn: input.isEmptyPallets,
+  });
   const [row] = await tx
     .update(dispatches)
     .set({
@@ -185,7 +222,7 @@ export const updateDispatch = async (tx: Db, user: AuthUser, id: string, input: 
       vehicleSize: input.vehicleSize,
       supervisor: input.supervisor,
       consigneeAddress: input.consigneeAddress,
-      totalPallets: input.totalPallets,
+      totalPallets: pallets.total,
       totalParts: sumParts(input.items),
       particular: input.particular,
       scanningBy: input.scanningBy ?? null,
@@ -201,8 +238,9 @@ export const updateDispatch = async (tx: Db, user: AuthUser, id: string, input: 
 
   await tx.delete(dispatchItems).where(eq(dispatchItems.dispatchId, id));
   if (input.items.length) await tx.insert(dispatchItems).values(itemRows(id, input.items, user, before));
+  await savePallets(tx, id, pallets.rows);
   await audit(tx, user, d.warehouseId, 'dispatch.update', id, { fromVersion: d.version });
-  return serializeDispatch(row, await loadItems(tx, id));
+  return full(tx, row);
 };
 
 export const changeStatus = async (tx: Db, user: AuthUser, id: string, baseVersion: number, status: DispatchStatus) => {
@@ -212,12 +250,17 @@ export const changeStatus = async (tx: Db, user: AuthUser, id: string, baseVersi
   const d = await loadForWrite(tx, id);
   assertVersion(d, baseVersion);
 
-  if (d.status === status) return serializeDispatch(d, await loadItems(tx, id));
+  if (d.status === status) return full(tx, d);
   const forward = STATUS_FLOW[d.status as DispatchStatus] === status;
   if (!forward && !isAdmin(user)) {
     throw new ApiError(409, 'INVALID_STATUS_CHANGE', `A dispatch can't go from ${d.status} to ${status}`);
   }
   if (status === 'completed' && !isShiftLead(user)) throw forbidden('Only a shift lead or admin can complete a dispatch');
+  if (status !== 'loading') {
+    const items = await loadItems(tx, id);
+    const pallets = planWorkcellPallets({ items, saved: await loadPallets(tx, id), totalPallets: d.totalPallets, isEmptyReturn: d.isEmptyPallets });
+    if (!pallets.complete) throw palletsMissing(pallets.missing);
+  }
 
   const [row] = await tx
     .update(dispatches)
@@ -231,7 +274,7 @@ export const changeStatus = async (tx: Db, user: AuthUser, id: string, baseVersi
     .where(eq(dispatches.id, id))
     .returning();
   await audit(tx, user, d.warehouseId, 'dispatch.status', id, { from: d.status, to: status });
-  return serializeDispatch(row, await loadItems(tx, id));
+  return full(tx, row);
 };
 
 export const deleteDispatch = async (tx: Db, user: AuthUser, id: string, baseVersion: number) => {
@@ -264,7 +307,7 @@ export const getDispatch = async (db: Db, user: AuthUser, id: string) => {
     .limit(1);
   if (!d) throw notFound('Dispatch');
   assertCanRead(user, d.d.warehouseId, 'Dispatch');
-  return serializeDispatch(d.d, await loadItems(db, id), d.code);
+  return full(db, d.d, d.code);
 };
 
 export interface ListFilters {

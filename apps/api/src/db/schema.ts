@@ -138,6 +138,20 @@ export const dispatchItems = pgTable(
   (t) => [index('dispatch_items_dispatch_idx').on(t.dispatchId), index('dispatch_items_pull_list_idx').on(t.pullListNo)],
 );
 
+/** Pallets per workcell area on a dispatch, entered by the loader. Their sum is the dispatch's total_pallets. */
+export const dispatchWorkcellPallets = pgTable(
+  'dispatch_workcell_pallets',
+  {
+    dispatchId: uuid('dispatch_id').notNull().references(() => dispatches.id, { onDelete: 'cascade' }),
+    workcell: text('workcell').notNull(),
+    pallets: integer('pallets').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.dispatchId, t.workcell] }),
+    check('dispatch_workcell_pallets_ck', sql`${t.pallets} >= 0`),
+  ],
+);
+
 /* ------------------------------------------------------------------ */
 /* Central DC numbering                                                */
 /* ------------------------------------------------------------------ */

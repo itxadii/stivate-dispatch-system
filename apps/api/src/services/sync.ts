@@ -9,7 +9,7 @@ import { and, asc, eq, gt, inArray } from 'drizzle-orm';
 import type { SyncOp } from '@dispatch/shared';
 import { assertCanRead } from '../auth';
 import { ApiError, log, type AuthUser, type Db } from '../core';
-import { devices, dispatches, dispatchItems, lookupValues, syncOps } from '../db/schema';
+import { devices, dispatches, dispatchItems, dispatchWorkcellPallets, lookupValues, syncOps } from '../db/schema';
 import { changeStatus, createDispatch, deleteDispatch, serializeDispatch, updateDispatch } from './dispatches';
 import { serializeLookup } from './lookups';
 
@@ -104,10 +104,17 @@ export const pull = async (db: Db, user: AuthUser, warehouseId: string, since: n
     : [];
   const byDispatch = new Map<string, typeof items>();
   for (const it of items) byDispatch.set(it.dispatchId, [...(byDispatch.get(it.dispatchId) ?? []), it]);
+  const pallets = ids.length
+    ? await db.select().from(dispatchWorkcellPallets).where(inArray(dispatchWorkcellPallets.dispatchId, ids)).orderBy(asc(dispatchWorkcellPallets.workcell))
+    : [];
+  const palletsByDispatch = new Map<string, typeof pallets>();
+  for (const p of pallets) palletsByDispatch.set(p.dispatchId, [...(palletsByDispatch.get(p.dispatchId) ?? []), p]);
 
   const nextCursor = merged.length ? merged[merged.length - 1].seq : since;
   return {
-    dispatches: dispatchRows.map((d) => serializeDispatch(d, d.deletedAt ? [] : byDispatch.get(d.id) ?? [])),
+    dispatches: dispatchRows.map((d) =>
+      serializeDispatch(d, d.deletedAt ? [] : byDispatch.get(d.id) ?? [], undefined, d.deletedAt ? [] : palletsByDispatch.get(d.id) ?? []),
+    ),
     lookups: lookupRows.map(serializeLookup),
     nextCursor,
     hasMore: ds.length === limit || ls.length === limit,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { MapPin, Calendar, Download } from 'lucide-react';
 
-export type ReportType = 'loading-summary' | 'daily' | 'monthly' | 'vehicle' | 'supplier';
+export type ReportType = 'loading-summary' | 'workcell' | 'daily' | 'monthly' | 'vehicle' | 'supplier';
 
 interface ReportControlsProps {
   reportType: ReportType;
@@ -33,21 +33,21 @@ export const ReportControls: React.FC<ReportControlsProps> = ({
   return (
     <div className="card p-4 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-4">
       <div className="segmented flex-wrap self-start" role="group" aria-label="Report type">
-        {(['loading-summary', 'daily', 'monthly', 'vehicle', 'supplier'] as const).map((t) => (
+        {(['loading-summary', 'workcell', 'daily', 'monthly', 'vehicle', 'supplier'] as const).map((t) => (
           <button
             key={t}
             onClick={() => setReportType(t)}
             aria-pressed={reportType === t}
             className="h-8! px-3.5!"
           >
-            {{ 'loading-summary': 'Loading summary', daily: 'By day', monthly: 'By month', vehicle: 'By vehicle', supplier: 'By supervisor' }[t]}
+            {{ 'loading-summary': 'Loading summary', workcell: 'By workcell', daily: 'By day', monthly: 'By month', vehicle: 'By vehicle', supplier: 'By supervisor' }[t]}
           </button>
         ))}
       </div>
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
-        {reportType === 'loading-summary' && (
+        {(reportType === 'loading-summary' || reportType === 'workcell') && (
           <div className="relative">
             <MapPin size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <select

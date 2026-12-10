@@ -190,6 +190,80 @@ describe('editing rules', () => {
   });
 });
 
+describe('pallets per workcell', () => {
+  const twoCells = () => newDispatch(whA, { workcellPallets: undefined, totalPallets: 9 });
+
+  it('the total is the sum of the counts; workcells not on the truck are dropped', async () => {
+    const body = newDispatch(whA, {
+      totalPallets: 1,
+      workcellPallets: [
+        { workcell: 'wc-01', pallets: 3 },
+        { workcell: 'WC-02', pallets: 4 },
+        { workcell: 'WC-99', pallets: 9 },
+      ],
+    });
+    const r = await t.call('POST', '/dispatches', OP_A, body);
+    expect(r.status).toBe(201);
+    expect(r.body.totalPallets).toBe(7);
+    expect(r.body.workcellPallets).toEqual([
+      { workcell: 'WC-01', pallets: 3 },
+      { workcell: 'WC-02', pallets: 4 },
+    ]);
+    expect((await t.call('GET', `/dispatches/${r.body.id}`, OP_A)).body.workcellPallets).toHaveLength(2);
+  });
+
+  it('a truck with one workcell gets all its pallets', async () => {
+    const one = newDispatch(whA, { workcellPallets: undefined, totalPallets: 6 });
+    one.items = [one.items[0]];
+    const r = await t.call('POST', '/dispatches', OP_A, one);
+    expect(r.body.workcellPallets).toEqual([{ workcell: 'WC-01', pallets: 6 }]);
+    expect(r.body.totalPallets).toBe(6);
+  });
+
+  it('mark ready needs a count for every workcell', async () => {
+    const d = (await t.call('POST', '/dispatches', OP_A, twoCells())).body;
+    expect(d.workcellPallets).toEqual([]);
+    expect(d.totalPallets).toBe(9);
+    const blocked = await t.call('POST', `/dispatches/${d.id}/status`, OP_A, { baseVersion: 1, status: 'ready' });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('WORKCELL_PALLETS_MISSING');
+    expect(blocked.body.error.details.missing).toEqual(['WC-01', 'WC-02']);
+    const zero = { ...twoCells(), baseVersion: 1, workcellPallets: [{ workcell: 'WC-01', pallets: 2 }, { workcell: 'WC-02', pallets: 0 }] };
+    expect((await t.call('PATCH', `/dispatches/${d.id}`, OP_A, zero)).status).toBe(200);
+    const stillBlocked = await t.call('POST', `/dispatches/${d.id}/status`, OP_A, { baseVersion: 2, status: 'ready' });
+    expect(stillBlocked.body.error.details.missing).toEqual(['WC-02']);
+    const counted = { ...twoCells(), baseVersion: 2, workcellPallets: [{ workcell: 'WC-01', pallets: 2 }, { workcell: 'WC-02', pallets: 1 }] };
+    expect((await t.call('PATCH', `/dispatches/${d.id}`, OP_A, counted)).body.totalPallets).toBe(3);
+    expect((await t.call('POST', `/dispatches/${d.id}/status`, OP_A, { baseVersion: 3, status: 'ready' })).body.status).toBe('ready');
+  });
+
+  it('an update without counts (older clients) keeps the saved ones', async () => {
+    const d = (await t.call('POST', '/dispatches', OP_A, newDispatch(whA))).body;
+    const r = await t.call('PATCH', `/dispatches/${d.id}`, OP_A, { ...newDispatch(whA), workcellPallets: undefined, totalPallets: 2, baseVersion: 1 });
+    expect(r.body.workcellPallets).toEqual([
+      { workcell: 'WC-01', pallets: 7 },
+      { workcell: 'WC-02', pallets: 5 },
+    ]);
+    expect(r.body.totalPallets).toBe(12);
+  });
+
+  it('empty pallet returns keep no counts; bad counts are refused', async () => {
+    const ret = (await t.call('POST', '/dispatches', OP_A, newDispatch(whA, { isEmptyPallets: true, items: [], totalPallets: 4 }))).body;
+    expect(ret.workcellPallets).toEqual([]);
+    expect(ret.totalPallets).toBe(4);
+    const bad = await t.call('POST', '/dispatches', OP_A, newDispatch(whA, { workcellPallets: [{ workcell: 'WC-01', pallets: 2.5 }] }));
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('VALIDATION_FAILED');
+  });
+
+  it('sync pull carries the counts', async () => {
+    const cursor = (await t.call('GET', `/sync/pull?warehouseId=${whA}&since=0&limit=500`, OP_A)).body.nextCursor;
+    const d = (await t.call('POST', '/dispatches', OP_A, newDispatch(whA))).body;
+    const next = await t.call('GET', `/sync/pull?warehouseId=${whA}&since=${cursor}`, OP_A);
+    expect(next.body.dispatches.find((x: { id: string }) => x.id === d.id).workcellPallets).toHaveLength(2);
+  });
+});
+
 describe('sync', () => {
   it('applies each op once, even when retried', async () => {
     const opId = randomUUID();

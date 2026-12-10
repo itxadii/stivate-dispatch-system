@@ -55,7 +55,7 @@ export const LoadingSummaryTable: React.FC<LoadingSummaryTableProps> = ({
               <td className="px-3 py-2 text-center font-bold text-slate-800">{row.out_time}</td>
               <td className={`px-3 py-2 text-center font-bold ${row.round === 1 ? 'text-emerald-700 bg-emerald-50/50' : 'text-slate-400'}`}>{row.round}</td>
               <td className="px-3 py-2 text-center font-bold text-slate-700">{row.month}</td>
-              <td className="px-3 py-2 text-center text-slate-400"></td>
+              <td className="px-3 py-2 text-center text-xs text-slate-500 font-sans">{row.remark || ''}</td>
             </tr>
           ))}
         </tbody>

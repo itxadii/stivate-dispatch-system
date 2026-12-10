@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     importMasterData: (rows: any[]) => ipcRenderer.invoke('db:importMasterData', rows),
     getDashboardStats: () => ipcRenderer.invoke('db:getDashboardStats'),
     getTrendData: (range: string) => ipcRenderer.invoke('db:getTrendData', range),
+    getWorkcellPallets: (startDate: string, endDate: string) => ipcRenderer.invoke('db:getWorkcellPallets', startDate, endDate),
     getReports: (type: string, startDate?: string, endDate?: string, destination?: string) => 
       ipcRenderer.invoke('db:getReports', type, startDate, endDate, destination),
     getPipelineStats: () => ipcRenderer.invoke('db:getPipelineStats'),

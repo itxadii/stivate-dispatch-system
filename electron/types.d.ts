@@ -36,6 +36,7 @@ interface ElectronAPI {
     importMasterData: (rows: any[]) => Promise<boolean>;
     getDashboardStats: () => Promise<any>;
     getTrendData: (range: string) => Promise<any[]>;
+    getWorkcellPallets: (startDate: string, endDate: string) => Promise<unknown[]>;
     getReports: (type: string, startDate?: string, endDate?: string, destination?: string) => Promise<any>;
     getPipelineStats: () => Promise<any>;
   };

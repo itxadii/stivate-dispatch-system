@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import * as path from 'path';
 import * as fs from 'fs';
 import { loadSettings } from './settings';
+import { planWorkcellPallets, splitForReport, unitsByWorkcell, workcellLabel, workcellsOf, type WorkcellPalletRow } from './workcellPallets';
 
 let dbInstance: any | null = null;
 let currentDbPath = '';
@@ -179,6 +180,16 @@ const initializeSchema = (db: any) => {
     addColumn('users', 'is_owner', 'INTEGER NOT NULL DEFAULT 0');
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users (username) WHERE username IS NOT NULL`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_dispatches_area_code ON dispatches (area_code)`);
+    // Pallets per workcell area (docs/WORKCELL_PALLETS_PLAN.md). workcell '' = pull lists without one.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS dispatch_workcell_pallets (
+        dispatch_id INTEGER NOT NULL,
+        workcell TEXT NOT NULL,
+        pallets INTEGER NOT NULL CHECK (pallets >= 0),
+        PRIMARY KEY (dispatch_id, workcell),
+        FOREIGN KEY (dispatch_id) REFERENCES dispatches (id) ON DELETE CASCADE
+      )
+    `);
     // The old placeholder "Operator" row has no login; keep it (old dispatches name it) but inactive.
     db.exec(`UPDATE users SET active = 0 WHERE username IS NULL`);
   } catch (e) {
@@ -351,6 +362,28 @@ export const saveDispatch = (dispatch: any, items: any[], actor = 'system') => {
       : [];
     assertListedItems(items || [], savedItems as any[]);
 
+    // Pallets per workcell. The truck's total becomes the sum once every workcell is counted.
+    const savedState = dispatchId
+      ? (db.prepare('SELECT status FROM dispatches WHERE id = ?').get(dispatchId) as { status?: string } | undefined)
+      : undefined;
+    const savedPallets = dispatchId
+      ? (db.prepare('SELECT workcell, pallets FROM dispatch_workcell_pallets WHERE dispatch_id = ?').all(dispatchId) as WorkcellPalletRow[])
+      : [];
+    const palletPlan = planWorkcellPallets({
+      items: items || [],
+      provided: Array.isArray(dispatch.workcell_pallets) ? dispatch.workcell_pallets : undefined,
+      saved: savedPallets,
+      totalPallets: Number(dispatch.total_pallets) || 0,
+      isEmptyReturn: Boolean(dispatch.is_empty_pallets),
+    });
+    // Moving to ready or completed needs a count for every workcell on the truck.
+    const enteringFinalStatus =
+      (dispatch.status === 'ready' || dispatch.status === 'completed') && savedState?.status !== dispatch.status;
+    if (enteringFinalStatus && !palletPlan.complete) {
+      throw new Error(`WORKCELL_PALLETS_MISSING: Enter the pallets for each workcell first: ${palletPlan.missing.join(', ')}.`);
+    }
+    dispatch = { ...dispatch, total_pallets: palletPlan.total || dispatch.total_pallets || 1 };
+
     if (dispatchId) {
       const existing = db.prepare('SELECT status, date, dc_no FROM dispatches WHERE id = ?').get(dispatchId) as { status?: string; date?: string; dc_no?: string } | undefined;
       
@@ -457,6 +490,10 @@ export const saveDispatch = (dispatch: any, items: any[], actor = 'system') => {
       );
     }
 
+    db.prepare('DELETE FROM dispatch_workcell_pallets WHERE dispatch_id = ?').run(dispatchId);
+    const insertPallets = db.prepare('INSERT INTO dispatch_workcell_pallets (dispatch_id, workcell, pallets) VALUES (?, ?, ?)');
+    for (const r of palletPlan.rows) insertPallets.run(dispatchId, r.workcell, r.pallets);
+
     // Remember real pull lists (with an ID number) so a later scan of the number alone finds them.
     // Only checked values get here, and this runs for any role (bulk master import stays admin-only).
     const cacheMaster = db.prepare(`
@@ -497,6 +534,7 @@ export const deleteDispatch = (id: number) => {
     }
     const runDelete = db.transaction(() => {
       db.prepare('DELETE FROM dispatch_items WHERE dispatch_id = ?').run(id);
+      db.prepare('DELETE FROM dispatch_workcell_pallets WHERE dispatch_id = ?').run(id);
       db.prepare('DELETE FROM dispatches WHERE id = ?').run(id);
     });
     runDelete();
@@ -517,7 +555,8 @@ export const getDispatch = (id: number) => {
   if (!dispatch) return null;
 
   const items = db.prepare('SELECT * FROM dispatch_items WHERE dispatch_id = ?').all(id);
-  return { ...dispatch, items };
+  const workcell_pallets = db.prepare('SELECT workcell, pallets FROM dispatch_workcell_pallets WHERE dispatch_id = ?').all(id);
+  return { ...dispatch, items, workcell_pallets };
 };
 
 export const getAllDispatches = (status?: string | string[], limit?: number, offset?: number) => {
@@ -678,6 +717,89 @@ export const getDashboardStats = () => {
   };
 };
 
+export interface WorkcellSummaryRow {
+  /** Workcell name; '' = Other. Special rows use kind instead. */
+  workcell: string;
+  kind: 'workcell' | 'not_split' | 'empty_return';
+  trucks: number;
+  pull_lists: number;
+  units: number;
+  pallets: number;
+  /** Units per pallet, only where pallets are known for that workcell. */
+  units_per_pallet: number | null;
+}
+
+/**
+ * Pallets and units by workcell for the dispatches matching the filter. Pallets come from the
+ * loader's counts, or from single-workcell trucks (exact). Trucks with several workcells from
+ * before tracking are one "not split" row, so the pallet total still matches the dispatches.
+ */
+const workcellPalletSummary = (whereClause: string, params: unknown[]): WorkcellSummaryRow[] => {
+  const db = getDb();
+  const dispatches = db.prepare(`SELECT id, total_pallets, is_empty_pallets FROM dispatches ${whereClause}`).all(...params) as { id: number; total_pallets: number; is_empty_pallets: number }[];
+  const itemsStmt = db.prepare('SELECT workcell, parts FROM dispatch_items WHERE dispatch_id = ?');
+  const palletsStmt = db.prepare('SELECT workcell, pallets FROM dispatch_workcell_pallets WHERE dispatch_id = ?');
+
+  const byCell = new Map<string, WorkcellSummaryRow>();
+  const cellRow = (w: string) => {
+    const k = w.trim().toUpperCase();
+    if (!byCell.has(k)) byCell.set(k, { workcell: w, kind: 'workcell', trucks: 0, pull_lists: 0, units: 0, pallets: 0, units_per_pallet: null });
+    return byCell.get(k)!;
+  };
+  const notSplit: WorkcellSummaryRow = { workcell: '', kind: 'not_split', trucks: 0, pull_lists: 0, units: 0, pallets: 0, units_per_pallet: null };
+  const emptyReturns: WorkcellSummaryRow = { workcell: '', kind: 'empty_return', trucks: 0, pull_lists: 0, units: 0, pallets: 0, units_per_pallet: null };
+  // Units on pallets that are known per workcell (for units per pallet).
+  const knownUnits = new Map<string, number>();
+
+  for (const d of dispatches) {
+    const items = itemsStmt.all(d.id) as { workcell: string; parts: number }[];
+    const split = splitForReport(d, items, palletsStmt.all(d.id) as WorkcellPalletRow[]);
+    const units = unitsByWorkcell(items);
+    if (split.kind === 'empty_return') {
+      emptyReturns.trucks++;
+      emptyReturns.pallets += split.total;
+      continue;
+    }
+    if (split.kind === 'not_split') {
+      notSplit.trucks++;
+      notSplit.pallets += split.total;
+      notSplit.pull_lists += items.length;
+      notSplit.units += [...units.values()].reduce((a, b) => a + b, 0);
+      // Their units and pull lists still count towards each workcell; only the pallets are unknown.
+      for (const w of workcellsOf(items)) {
+        const r = cellRow(w);
+        r.trucks++;
+        r.units += units.get(w.trim().toUpperCase()) || 0;
+        r.pull_lists += items.filter((i) => (i.workcell || '').trim().toUpperCase() === w.trim().toUpperCase()).length;
+      }
+      continue;
+    }
+    for (const e of split.entries) {
+      const k = e.workcell.trim().toUpperCase();
+      const r = cellRow(e.workcell);
+      r.trucks++;
+      r.pallets += e.pallets;
+      r.units += units.get(k) || 0;
+      r.pull_lists += items.filter((i) => (i.workcell || '').trim().toUpperCase() === k).length;
+      knownUnits.set(k, (knownUnits.get(k) || 0) + (units.get(k) || 0));
+    }
+  }
+
+  const rows = [...byCell.values()]
+    .map((r) => {
+      const k = r.workcell.trim().toUpperCase();
+      return { ...r, units_per_pallet: r.pallets > 0 ? Math.round(((knownUnits.get(k) || 0) / r.pallets) * 10) / 10 : null };
+    })
+    .sort((a, b) => b.pallets - a.pallets || b.units - a.units);
+  if (notSplit.trucks) rows.push(notSplit);
+  if (emptyReturns.trucks) rows.push(emptyReturns);
+  return rows;
+};
+
+/** Dashboard card: pallets by workcell between two dates (YYYY-MM-DD, inclusive). */
+export const getWorkcellPalletSummary = (startDate: string, endDate: string) =>
+  workcellPalletSummary('WHERE SUBSTR(date, 1, 10) BETWEEN ? AND ?', [startDate, endDate]);
+
 export const getReportsData = (reportType: string, startDate?: string, endDate?: string, destination?: string) => {
   const db = getDb();
   
@@ -734,6 +856,8 @@ export const getReportsData = (reportType: string, startDate?: string, endDate?:
       GROUP BY supplier_name
       ORDER BY dispatch_count DESC
     `).all(...params);
+  } else if (reportType === 'workcell') {
+    return workcellPalletSummary(whereClause, params);
   } else if (reportType === 'loading-summary') {
     const dispatches = db.prepare(`
       SELECT * FROM dispatches
@@ -744,6 +868,7 @@ export const getReportsData = (reportType: string, startDate?: string, endDate?:
     const getItemsStmt = db.prepare(`
       SELECT * FROM dispatch_items WHERE dispatch_id = ? ORDER BY id ASC
     `);
+    const getPalletsStmt = db.prepare('SELECT workcell, pallets FROM dispatch_workcell_pallets WHERE dispatch_id = ?');
 
     const resultRows: any[] = [];
     let srNo = 1;
@@ -779,43 +904,24 @@ export const getReportsData = (reportType: string, startDate?: string, endDate?:
 
       let department = d.supplier_name || 'PM';
 
-      if (items && items.length > 0) {
-        const workcellMap = new Map<string, number>();
-        for (const item of items) {
-          const wc = (item.workcell || item.kit_type || 'GENERAL').trim();
-          workcellMap.set(wc, (workcellMap.get(wc) || 0) + 1);
-        }
-
-        let isFirstRowOfDispatch = true;
-        for (const [wcName, palletCount] of workcellMap.entries()) {
-          resultRows.push({
-            sr_no: srNo++,
-            date: formattedDate,
-            vehicle_no: d.vehicle_no,
-            vehicle_type: vehicleType,
-            department: department,
-            workcell: wcName,
-            pallets: palletCount,
-            out_time: outTime,
-            round: isFirstRowOfDispatch ? 1 : 0,
-            month: monthName,
-            remark: ''
-          });
-          isFirstRowOfDispatch = false;
-        }
+      // One row per workcell with the pallets that went there (counted by the loader, or the
+      // whole truck when it carried one workcell). Before this was tracked, a truck with several
+      // workcells keeps one row with its total so the pallets still add up.
+      const split = splitForReport(d, items, getPalletsStmt.all(d.id) as WorkcellPalletRow[]);
+      const base = { date: formattedDate, vehicle_no: d.vehicle_no, vehicle_type: vehicleType, department, out_time: outTime, month: monthName };
+      if (split.kind === 'counted' || split.kind === 'single') {
+        split.entries.forEach((e, i) => {
+          resultRows.push({ sr_no: srNo++, ...base, workcell: e.workcell || 'OTHER', pallets: e.pallets, round: i === 0 ? 1 : 0, remark: '' });
+        });
+      } else if (split.kind === 'not_split') {
+        resultRows.push({
+          sr_no: srNo++, ...base, workcell: split.workcells.map(workcellLabel).join(' + '), pallets: split.total, round: 1,
+          remark: 'Pallets not split by workcell (before tracking)',
+        });
       } else {
         resultRows.push({
-          sr_no: srNo++,
-          date: formattedDate,
-          vehicle_no: d.vehicle_no,
-          vehicle_type: vehicleType,
-          department: department,
-          workcell: 'GENERAL',
-          pallets: d.total_pallets || 1,
-          out_time: outTime,
-          round: 1,
-          month: monthName,
-          remark: ''
+          sr_no: srNo++, ...base, workcell: 'GENERAL', pallets: split.total || 1, round: 1,
+          remark: split.kind === 'empty_return' ? 'Empty pallet return' : '',
         });
       }
     }

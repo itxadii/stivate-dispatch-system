@@ -5,6 +5,7 @@ import { VehicleUtilizationExportModal, type DateRangeType } from '../VehicleUti
 import { DashboardStatCards } from './DashboardStatCards';
 import { DispatchTrendChart, type TrendRange } from './DispatchTrendChart';
 import { SupervisorShareChart } from './SupervisorShareChart';
+import { WorkcellPalletsChart } from './WorkcellPalletsChart';
 import { VehicleUtilizationTracker } from './VehicleUtilizationTracker';
 import { RecentDispatchesTable } from './RecentDispatchesTable';
 import { DispatchDetailModal } from './DispatchDetailModal';
@@ -222,6 +223,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ setActiveTab, onEd
           dispatchesList={dispatchesList}
           supervisorShareFallback={stats.supervisorShare}
         />
+
+        <WorkcellPalletsChart />
       </div>
 
       {/* Truck Utilization & Fleet Capacity Breakdown */}

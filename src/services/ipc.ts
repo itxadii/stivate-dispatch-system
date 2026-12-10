@@ -1,4 +1,4 @@
-import type { AppSettings, Dispatch, DispatchItem, PullListMaster, DashboardStats, PipelineStats, AuthStatus, AppUser, Role } from '../types';
+import type { AppSettings, Dispatch, DispatchItem, PullListMaster, DashboardStats, PipelineStats, AuthStatus, AppUser, Role, WorkcellSummaryRow } from '../types';
 
 declare global {
   interface Window {
@@ -38,6 +38,7 @@ declare global {
         importMasterData(rows: Partial<PullListMaster>[]): Promise<number>;
         getDashboardStats(): Promise<DashboardStats>;
         getTrendData(range: string): Promise<{ date: string; count: number }[]>;
+        getWorkcellPallets(startDate: string, endDate: string): Promise<WorkcellSummaryRow[]>;
         getReports(type: string, startDate?: string, endDate?: string, destination?: string): Promise<any[]>;
         getPipelineStats(): Promise<PipelineStats>;
       };
@@ -164,6 +165,11 @@ export const databaseService = {
   getTrendData: async (range: string): Promise<{ date: string; count: number }[]> => {
     if (!api) throw new Error('Electron API not available');
     return api.db.getTrendData(range);
+  },
+  /** Pallets and units by workcell between two dates (YYYY-MM-DD, inclusive). */
+  getWorkcellPallets: async (startDate: string, endDate: string): Promise<WorkcellSummaryRow[]> => {
+    if (!api) throw new Error('Electron API not available');
+    return api.db.getWorkcellPallets(startDate, endDate);
   },
   getReports: async (type: string, startDate?: string, endDate?: string, destination?: string): Promise<any[]> => {
     if (!api) throw new Error('Electron API not available');

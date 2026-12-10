@@ -50,6 +50,42 @@ export const dispatchItemInput = z.object({
 });
 export type DispatchItemInput = z.infer<typeof dispatchItemInput>;
 
+/** Pallets the loader sent to one workcell area on the truck. */
+export const workcellPalletInput = z.object({
+  workcell: z.string().trim().max(64),
+  pallets: z.number().int().min(0).max(999),
+});
+export type WorkcellPalletInput = z.infer<typeof workcellPalletInput>;
+
+/**
+ * Pallets per workcell (same rules as the desktop app, electron/ipc/workcellPallets.ts):
+ * - provided undefined keeps the saved counts (clients that don't send them);
+ * - only workcells on the truck are kept ('' = items without a workcell, shown as "Other");
+ * - one workcell and no count yet: the whole truck goes there;
+ * - complete when every workcell has 1 or more pallets; then the total is their sum.
+ */
+export const planWorkcellPallets = (opts: {
+  items: { workcell?: string | null }[];
+  provided?: { workcell: string; pallets: number }[];
+  saved: { workcell: string; pallets: number }[];
+  totalPallets: number;
+  isEmptyReturn: boolean;
+}) => {
+  const key = (w: string | null | undefined) => String(w ?? '').trim().toUpperCase();
+  const cells: string[] = [];
+  for (const it of opts.items) {
+    const w = String(it.workcell ?? '').trim();
+    if (!cells.some((c) => key(c) === key(w))) cells.push(w);
+  }
+  if (opts.isEmptyReturn || cells.length === 0) return { rows: [] as WorkcellPalletInput[], total: opts.totalPallets, complete: true, missing: [] as string[] };
+  const counts = new Map((opts.provided ?? opts.saved).map((r) => [key(r.workcell), r.pallets]));
+  const rows: WorkcellPalletInput[] = cells.filter((c) => counts.has(key(c))).map((c) => ({ workcell: c, pallets: counts.get(key(c))! }));
+  if (cells.length === 1 && rows.length === 0 && opts.totalPallets >= 1) rows.push({ workcell: cells[0], pallets: opts.totalPallets });
+  const complete = rows.length === cells.length && rows.every((r) => r.pallets >= 1);
+  const missing = cells.filter((c) => !rows.some((r) => key(r.workcell) === key(c) && r.pallets >= 1)).map((c) => c || 'Other');
+  return { rows, total: complete ? rows.reduce((a, r) => a + r.pallets, 0) : opts.totalPallets, complete, missing };
+};
+
 const dispatchFields = {
   dispatchedAt: z.string().datetime({ offset: true }),
   vehicleNo: z.string().trim().min(1).max(32).transform((v) => v.toUpperCase()),
@@ -63,6 +99,8 @@ const dispatchFields = {
   transactionType: z.string().trim().max(120).nullish(),
   isEmptyPallets: z.boolean().default(false),
   items: z.array(dispatchItemInput).max(2000).default([]),
+  /** Leave out to keep the saved counts (older clients). */
+  workcellPallets: z.array(workcellPalletInput).max(200).optional(),
 };
 
 /** Create: the client generates the UUID so offline creates are idempotent. */

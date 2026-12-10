@@ -20,6 +20,30 @@ Related: [plan](MULTI_WAREHOUSE_ONLINE_PLAN.md) · [infrastructure](INFRASTRUCTU
 
 ---
 
+## 2026-12-11 (night): pallets per workcell (dev only)
+
+### Done
+- **Dispatch page:** a "Pallets by workcell" box lists each workcell on the truck with its units. The loader types the pallets per workcell.
+  - Total pallets is now their sum and read-only.
+  - A truck with one workcell gets the total automatically.
+  - Mark ready and Complete are blocked until every workcell has 1 or more pallets (`WORKCELL_PALLETS_MISSING`).
+- **Reports:** a new "By workcell" report shows trucks, pull lists, units, pallets and units per pallet, with a CSV export.
+  - The Loading summary now shows the real pallets per workcell instead of one row per pull list.
+  - Past trucks with several workcells show as "not split (before tracking)". Nothing is estimated.
+- **Dashboard:** a "Pallets by workcell" card for the last 7 days.
+- **Central API:** a `dispatch_workcell_pallets` table (migration `0001_workcell_pallets`) and an optional `workcellPallets` field on create and update.
+  - Status changes are checked the same way, and sync pull returns the counts.
+  - **Not deployed.**
+- Details: [plan](WORKCELL_PALLETS_PLAN.md).
+
+### Verified
+- `npm run test:auth`: 79/79. The 21 new checks cover pallets per workcell, the reports and the loading summary.
+- API `vitest`: 32/32 (6 new). The migration runs in the tests against PGlite.
+- Typecheck clean for the app, the main process, the API and shared. No new lint findings except one existing effect pattern.
+- In the real app: a dispatch with two workcells was blocked from Mark ready until both were counted. The total became 5 (read-only), and the report and dashboard card showed 3 + 2 pallets.
+
+---
+
 ## 2026-12-11 (late): pick-lists for vehicles, kit types and workcells (dev only)
 
 ### Done
@@ -34,7 +58,7 @@ Related: [plan](MULTI_WAREHOUSE_ONLINE_PLAN.md) · [infrastructure](INFRASTRUCTU
   - The main process checks the same rules on save (`KIT_TYPE_NOT_LISTED`, `WORKCELL_NOT_LISTED`). Older items keep their values.
   - An empty list turns that check off.
 - **Fixed:** since the role checks, pasting as an operator silently failed to add the pull list to the master, because that went through the admin-only bulk import. The main process now adds saved pull lists to the master itself, for any role.
-- **Plan:** [pallets per workcell](WORKCELL_PALLETS_PLAN.md), including how to get pallets from units (pallet factors per kit type).
+- **Plan:** [pallets per workcell](WORKCELL_PALLETS_PLAN.md): the loader enters pallets per workcell; no units-per-pallet master needed.
 
 ### Verified
 - `npm run test:auth`: 58/58, including the new vehicle, kit type, workcell and master rules.

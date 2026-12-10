@@ -30,6 +30,8 @@ export const DispatchLogisticsPanel: React.FC<DispatchLogisticsPanelProps> = ({
   onChange,
   settings,
 }) => {
+  // With pull lists on the truck, total pallets is the sum of the pallets per workcell.
+  const splitByWorkcell = !dispatch.is_empty_pallets && (dispatch.workcell_pallets?.length ?? 0) > 0;
   return (
     <div className="w-full lg:w-72 xl:w-80 shrink-0 card p-5 space-y-4">
       <div>
@@ -201,8 +203,13 @@ export const DispatchLogisticsPanel: React.FC<DispatchLogisticsPanelProps> = ({
             onChange={onChange}
             min={1}
             required
-            className={`input font-mono ${dispatch.is_empty_pallets ? 'bg-amber-50 border-amber-300 text-amber-900' : ''}`}
+            readOnly={splitByWorkcell}
+            aria-describedby={splitByWorkcell ? 'pallets-split-hint' : undefined}
+            className={`input font-mono ${dispatch.is_empty_pallets ? 'bg-amber-50 border-amber-300 text-amber-900' : ''} ${splitByWorkcell ? 'bg-slate-50 text-slate-600 cursor-not-allowed' : ''}`}
           />
+          {splitByWorkcell && (
+            <p id="pallets-split-hint" className="field-hint">The sum of Pallets by workcell. Change the counts there.</p>
+          )}
         </div>
       </div>
     </div>

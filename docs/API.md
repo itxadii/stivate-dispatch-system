@@ -56,11 +56,11 @@ All bodies are JSON. Times are ISO-8601 with offset. Ids are UUIDs.
 | `GET /me` | any | User, role, accessible warehouses |
 | `GET /warehouses` | any | Accessible warehouses |
 | `GET /dispatches?warehouseId&status&q&from&to&limit&offset` | any | List (scoped). `status` comma-separated; `q` searches DC, vehicle, supervisor, address, pull list; `from`/`to` are warehouse-local dates. Each item includes `itemCount`, `verifiedCount`. |
-| `GET /dispatches/:id` | any | One dispatch with items |
-| `POST /dispatches` | write | Create; the server assigns the DC number (see §4) |
-| `PATCH /dispatches/:id` | write | Replace fields + items. Needs `baseVersion`. |
-| `POST /dispatches/:id/status` | write | `{ baseVersion, status }` |
-| `DELETE /dispatches/:id?baseVersion=` | admin | Soft delete |
+| `GET /dispatches/:id` | any | One dispatch with items and `workcellPallets` |
+| `POST /dispatches` | write | Create; the server assigns the DC number (see §4). Optional `workcellPallets: [{ workcell, pallets }]`; when every workcell on the truck is counted, `totalPallets` is their sum. |
+| `PATCH /dispatches/:id` | write | Replace fields + items. Needs `baseVersion`. Leaving out `workcellPallets` keeps the saved counts. |
+| `POST /dispatches/:id/status` | write | `{ baseVersion, status }`. Ready and completed need 1 or more pallets for every workcell (`WORKCELL_PALLETS_MISSING`, `details.missing`). |
+| `DELETE /dispatches/:id?baseVersion=` | shift lead | Soft delete |
 | `POST /dc/reserve` | write | `{ warehouseId, deviceId, count }` → numbers for offline use |
 | `POST /sync/push` | write | `{ deviceId, ops[] }` → per-op results |
 | `GET /sync/pull?warehouseId&since&limit` | any | Changes after a cursor |
@@ -87,7 +87,7 @@ Every error has the same shape:
 | 401 | `UNAUTHENTICATED` |
 | 403 | `FORBIDDEN`, `DEVICE_REVOKED` |
 | 404 | `NOT_FOUND` |
-| 409 | `VERSION_CONFLICT`, `DISPATCH_LOCKED`, `INVALID_STATUS_CHANGE`, `DC_ALREADY_USED`, `CODE_TAKEN`, `ID_CONFLICT`, `CONFLICT` |
+| 409 | `VERSION_CONFLICT`, `DISPATCH_LOCKED`, `INVALID_STATUS_CHANGE`, `WORKCELL_PALLETS_MISSING`, `DC_ALREADY_USED`, `CODE_TAKEN`, `ID_CONFLICT`, `CONFLICT` |
 | 422 | `INVALID_DC_NO`, `DC_NOT_RESERVED`, `DEVICE_REQUIRED` |
 | 500 | `INTERNAL` (details only in the logs, never in the response) |
 

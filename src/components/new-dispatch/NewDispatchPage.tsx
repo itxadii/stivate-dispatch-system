@@ -12,6 +12,8 @@ import { DispatchLogisticsPanel } from './DispatchLogisticsPanel';
 import { DispatchItemsSection } from './DispatchItemsSection';
 import { ManualItemModal } from './ManualItemModal';
 import { ConfirmDepartureModal } from './ConfirmDepartureModal';
+import { WorkcellPalletsCard } from './WorkcellPalletsCard';
+import { isCountComplete, missingWorkcells, reconcileWorkcellPallets, setWorkcellPallets } from '../../utils/workcellPallets';
 
 export interface NewDispatchProps {
   editId?: number | null;
@@ -147,6 +149,7 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
               transaction_type: data.transaction_type || '',
               status: (data.status as any) === 'draft' || !data.status ? 'loading' : data.status,
               is_empty_pallets: Boolean(data.is_empty_pallets),
+              workcell_pallets: data.workcell_pallets || [],
             });
             setItems(data.items || []);
           }
@@ -181,11 +184,22 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
     }
   }, [manualModalOpen]);
 
-  // Calculate total parts dynamically
+  // Calculate total parts, and keep one pallets row per workcell on the truck
   useEffect(() => {
     const sum = items.reduce((acc, curr) => acc + (curr.parts || 0), 0);
-    setDispatch((prev) => ({ ...prev, total_parts: sum }));
+    setDispatch((prev) => reconcileWorkcellPallets({ ...prev, total_parts: sum }, items));
   }, [items]);
+
+  const handleWorkcellPalletsChange = (workcell: string, value: string) => {
+    setDispatch((prev) => setWorkcellPallets(prev, workcell, value));
+  };
+
+  /** Ready and Complete need a pallet count for every workcell (the main process checks too). */
+  const palletSplitProblem = (): string | null => {
+    const rows = dispatch.workcell_pallets || [];
+    if (dispatch.is_empty_pallets || rows.length === 0 || isCountComplete(rows)) return null;
+    return `Enter the pallets for each workcell first: ${missingWorkcells(rows).join(', ')}.`;
+  };
 
   // Scan input handling
   const handleScanSubmit = async (e: React.FormEvent) => {
@@ -580,6 +594,13 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
       setTimeout(() => setMarkReadyStatus('idle'), 1500);
       return;
     }
+    const splitProblem = palletSplitProblem();
+    if (splitProblem) {
+      setSaveStatus({ text: splitProblem, type: 'error' });
+      setMarkReadyStatus('error');
+      setTimeout(() => setMarkReadyStatus('idle'), 1500);
+      return;
+    }
     setMarkReadyStatus('loading');
     setLoading(true);
     setSaveStatus(null);
@@ -599,7 +620,7 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
       }
     } catch (err: any) {
       setMarkReadyStatus('error');
-      setSaveStatus({ text: `Failed to mark ready: ${err.message || err}`, type: 'error' });
+      setSaveStatus({ text: `Failed to mark ready: ${parseIpcError(err).message}`, type: 'error' });
       setTimeout(() => setMarkReadyStatus('idle'), 1500);
     } finally {
       setLoading(false);
@@ -633,6 +654,13 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
       }
     }
 
+    const splitProblem = palletSplitProblem();
+    if (splitProblem) {
+      setSaveStatus({ text: splitProblem, type: 'error' });
+      setConfirmCompleteOpen(false);
+      return;
+    }
+
     setLoading(true);
     setSaveStatus(null);
     setConfirmCompleteOpen(false);
@@ -651,7 +679,7 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
         setShowCompletionAnim(true);
       }
     } catch (err: any) {
-      setSaveStatus({ text: `Failed to complete dispatch: ${err.message || err}`, type: 'error' });
+      setSaveStatus({ text: `Failed to complete dispatch: ${parseIpcError(err).message}`, type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -741,7 +769,8 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
             />
           )}
 
-          {/* Dispatch Items (Merged with Loading Checklist) */}
+          {/* Dispatch Items (Merged with Loading Checklist), then pallets per workcell */}
+          <div className="flex-1 min-w-0 w-full flex flex-col gap-5">
           <DispatchItemsSection
             dispatch={dispatch}
             items={items}
@@ -756,6 +785,8 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
             copiedMail={copiedMail}
             onCopyPullLists={handleCopyPullLists}
           />
+          <WorkcellPalletsCard dispatch={dispatch} items={items} onChange={handleWorkcellPalletsChange} />
+          </div>
         </div>
       </div>
 

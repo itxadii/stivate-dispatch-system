@@ -13,6 +13,7 @@ import {
   getDashboardStats,
   getReportsData,
   getTrendData,
+  getWorkcellPalletSummary,
   getDb,
   getPipelineStats,
   getDispatchStatus
@@ -269,6 +270,10 @@ app.whenReady().then(() => {
 
   handle('db:getDashboardStats', 'operator', () => {
     return getDashboardStats();
+  });
+
+  handle('db:getWorkcellPallets', 'operator', (_, startDate: string, endDate: string) => {
+    return getWorkcellPalletSummary(String(startDate), String(endDate));
   });
 
   handle('db:getTrendData', 'operator', (_, range) => {

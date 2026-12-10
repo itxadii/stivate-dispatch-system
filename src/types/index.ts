@@ -78,6 +78,24 @@ export interface Dispatch {
   is_empty_pallets?: boolean | number;
   total_pull_lists?: number;
   items?: DispatchItem[];
+  /** Pallets per workcell area; null = not entered yet. workcell '' = pull lists without one. */
+  workcell_pallets?: WorkcellPallets[];
+}
+
+export interface WorkcellPallets {
+  workcell: string;
+  pallets: number | null;
+}
+
+/** A row of the pallets-by-workcell summary (report and dashboard). */
+export interface WorkcellSummaryRow {
+  workcell: string;
+  kind: 'workcell' | 'not_split' | 'empty_return';
+  trucks: number;
+  pull_lists: number;
+  units: number;
+  pallets: number;
+  units_per_pallet: number | null;
 }
 
 export const DEFAULT_VEHICLE_SIZES = ['32 ft', '20 ft', '10 ft'];

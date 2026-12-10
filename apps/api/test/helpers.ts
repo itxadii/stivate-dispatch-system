@@ -51,6 +51,10 @@ export const newDispatch = (warehouseId: string, overrides: Record<string, unkno
     { id: randomUUID(), pullListNo: 'PL1001', idNumber: 'ID-1', kitType: 'KIT-A', workcell: 'WC-01', parts: 20, verified: true },
     { id: randomUUID(), pullListNo: 'PL1002', idNumber: 'ID-2', kitType: 'KIT-B', workcell: 'WC-02', parts: 30, verified: false },
   ],
+  workcellPallets: [
+    { workcell: 'WC-01', pallets: 7 },
+    { workcell: 'WC-02', pallets: 5 },
+  ],
   ...overrides,
 });
 

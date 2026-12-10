@@ -6,7 +6,8 @@ import { ReportControls } from './ReportControls';
 import type { ReportType } from './ReportControls';
 import { LoadingSummaryTable } from './LoadingSummaryTable';
 import { StandardReportTable } from './StandardReportTable';
-import { exportLoadingSummaryExcel, exportReportCsv } from './reportUtils';
+import { WorkcellReportTable } from './WorkcellReportTable';
+import { exportLoadingSummaryExcel, exportReportCsv, exportWorkcellCsv } from './reportUtils';
 
 export const ReportsPage: React.FC = () => {
   const [reportType, setReportType] = useState<ReportType>('loading-summary');
@@ -53,6 +54,8 @@ export const ReportsPage: React.FC = () => {
 
     if (reportType === 'loading-summary') {
       exportLoadingSummaryExcel(reportData, startDate, endDate, selectedDestination);
+    } else if (reportType === 'workcell') {
+      exportWorkcellCsv(reportData, startDate, endDate);
     } else {
       exportReportCsv(reportData, reportType);
     }
@@ -79,7 +82,7 @@ export const ReportsPage: React.FC = () => {
       <div className="card overflow-hidden">
         <CardHeader
           icon={BarChart3}
-          title={reportType === 'loading-summary' ? 'Loading summary' : 'Report'}
+          title={reportType === 'loading-summary' ? 'Loading summary' : reportType === 'workcell' ? 'Pallets by workcell' : 'Report'}
           actions={<span className="badge badge-neutral">{reportData.length} {reportData.length === 1 ? 'row' : 'rows'}</span>}
         />
 
@@ -99,6 +102,8 @@ export const ReportsPage: React.FC = () => {
               startDate={startDate}
               endDate={endDate}
             />
+          ) : reportType === 'workcell' ? (
+            <WorkcellReportTable reportData={reportData} />
           ) : (
             <StandardReportTable
               reportType={reportType}

@@ -1,3 +1,5 @@
+import type { WorkcellSummaryRow } from '../../types';
+
 export const exportLoadingSummaryExcel = (
   reportData: any[],
   startDate: string,
@@ -78,7 +80,7 @@ export const exportLoadingSummaryExcel = (
     <td>${row.out_time || ''}</td>
     <td>${row.round !== undefined ? row.round : 1}</td>
     <td>${row.month || ''}</td>
-    <td></td>
+    <td>${row.remark || ''}</td>
   </tr>`;
   });
 
@@ -92,6 +94,29 @@ export const exportLoadingSummaryExcel = (
   const a = document.createElement('a');
   a.href = url;
   a.download = `LOADING_SUMMARY_${destTitle.replace(/\s+/g, '_')}_${firstDate}_TO_${lastDate}.xls`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
+
+/** Row name in the "By workcell" report. */
+export const workcellRowLabel = (r: WorkcellSummaryRow) =>
+  r.kind === 'not_split' ? 'Not split (before tracking)' : r.kind === 'empty_return' ? 'Empty pallet returns' : r.workcell || 'Other';
+
+/** Pallets and units by workcell as CSV. */
+export const exportWorkcellCsv = (reportData: WorkcellSummaryRow[], startDate: string, endDate: string) => {
+  if (reportData.length === 0) return;
+  const lines = [['Workcell', 'Trucks', 'Pull lists', 'Units', 'Pallets', 'Units per pallet']];
+  for (const r of reportData) {
+    lines.push([workcellRowLabel(r), String(r.trucks), String(r.pull_lists), String(r.units), String(r.pallets), r.units_per_pallet === null ? '' : String(r.units_per_pallet)]);
+  }
+  const csv = lines.map((cols) => cols.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Pallets_by_workcell_${startDate || 'all'}_to_${endDate || 'all'}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
