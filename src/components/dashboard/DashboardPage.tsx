@@ -8,6 +8,7 @@ import { SupervisorShareChart } from './SupervisorShareChart';
 import { VehicleUtilizationTracker } from './VehicleUtilizationTracker';
 import { RecentDispatchesTable } from './RecentDispatchesTable';
 import { DispatchDetailModal } from './DispatchDetailModal';
+import { useAuth } from '../../auth/context';
 
 interface DashboardPageProps {
   setActiveTab: (tab: string) => void;
@@ -117,14 +118,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ setActiveTab, onEd
 
   const dispatchesList = allDispatches.length > 0 ? allDispatches : (stats.allDispatches || stats.recentDispatches);
 
+  const { can } = useAuth();
+  const canManageCompleted = can('shift_lead');
+
+  // The last 5 completed DCs stay editable, for shift leads and admins only.
   const recentCompletedIds = useMemo(() => {
+    if (!canManageCompleted) return [];
     const list = allDispatches.length > 0 ? allDispatches : (stats.allDispatches || stats.recentDispatches || []);
     return list
       .filter((d: Dispatch) => d.status === 'completed')
       .slice(0, 5)
       .map((d: Dispatch) => d.id)
       .filter(Boolean) as number[];
-  }, [allDispatches, stats]);
+  }, [allDispatches, stats, canManageCompleted]);
 
   // Date boundaries for Vehicle Utilization Tracker
   const trackerDateBoundaries = useMemo(() => {
@@ -229,7 +235,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ setActiveTab, onEd
         trackerDateBoundaries={trackerDateBoundaries}
         trackerDispatchesList={trackerDispatchesList}
         settings={settings}
-        onOpenExportModal={() => setIsExportModalOpen(true)}
+        onOpenExportModal={canManageCompleted ? () => setIsExportModalOpen(true) : undefined}
         onEditDispatch={onEditDispatch}
         formatDateTimeDisplay={formatDateTimeDisplay}
       />

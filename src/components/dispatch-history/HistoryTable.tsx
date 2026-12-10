@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Dispatch } from '../../types';
 import { Printer, Eye, Trash2, Calendar, Copy, Check, MapPin, Pencil } from 'lucide-react';
+import { useAuth } from '../../auth/context';
 
 export const formatDateTimeDisplay = (dateStr: string) => {
   if (!dateStr) return '';
@@ -50,6 +51,7 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
   loadingMore,
   lastElementRef,
 }) => {
+  const canDelete = useAuth().can('shift_lead');
   return (
     <>
       <div className="card overflow-hidden">
@@ -161,8 +163,8 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
                             <Pencil size={15} />
                           </button>
                         )}
-                        {/* Delete Action - Allowed for last 5 completed DCs or non-completed */}
-                        {((d.status !== 'completed') || (d.id && recentCompletedIds.includes(d.id))) && (
+                        {/* Delete Action - shift leads and admins; last 5 completed DCs or non-completed */}
+                        {canDelete && ((d.status !== 'completed') || (d.id && recentCompletedIds.includes(d.id))) && (
                           <button
                             onClick={() => d.id && onDeleteConfirm(d.id)}
                             title={d.status === 'completed' ? "Delete completed DC (Allowed for last 5 completed DCs)" : "Delete dispatch"}

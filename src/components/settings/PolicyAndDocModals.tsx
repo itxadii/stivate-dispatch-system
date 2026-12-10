@@ -222,11 +222,11 @@ export const PolicyAndDocModals: React.FC<PolicyAndDocModalsProps> = ({
 
           {docTab === 'reports' && (
             <div className="space-y-4 text-xs text-slate-600">
-              <h4 className="text-sm font-bold text-slate-900">Locked Reports & Automatic Backups</h4>
+              <h4 className="text-sm font-bold text-slate-900">Sign-in, Roles & Automatic Backups</h4>
               <div className="space-y-3">
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 space-y-1">
-                  <strong>Reports Password Lock:</strong>
-                  <p>The Reports & Analytics tab is protected with password security. Access password: <code className="font-mono font-black bg-white px-2 py-0.5 rounded border border-rose-300">i3pl@123</code></p>
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 space-y-1">
+                  <strong>Personal sign-in:</strong>
+                  <p>Everyone signs in with their own account. Operators create and print dispatches; shift leads also complete, delete and edit completed dispatches and open Reports; admins manage users and Settings. The screen locks after 15 minutes without use, and an account locks for 5 minutes after 5 wrong passwords.</p>
                 </div>
                 <p>&bull; <strong>Automatic Local Backups:</strong> The system automatically writes timestamped SQLite database backups into your configured Backup folder every time the application closes.</p>
                 <p>&bull; <strong>Cloud Uploads:</strong> Click <strong>Upload Backup on Cloud</strong> in Settings anytime to sync local database snapshots with encrypted cloud storage.</p>

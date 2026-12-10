@@ -3,6 +3,7 @@ import { MapPin, Package, Eye, Trash2 } from 'lucide-react';
 import type { Dispatch } from '../../types';
 import { getVehicleMaxPallets } from '../../types';
 import { StatusBadge } from '../ui';
+import { useAuth } from '../../auth/context';
 
 interface PipelineTableProps {
   loading: boolean;
@@ -23,6 +24,7 @@ export const PipelineTable: React.FC<PipelineTableProps> = ({
   onEditDispatch,
   onDeleteClick,
 }) => {
+  const canDelete = useAuth().can('shift_lead');
   return (
     <div className="overflow-x-auto">
       {loading && activeDispatchesCount === 0 ? (
@@ -143,6 +145,7 @@ export const PipelineTable: React.FC<PipelineTableProps> = ({
                         <Eye size={14} />
                         <span>Open</span>
                       </button>
+                      {canDelete && (
                       <button
                         onClick={() => {
                           if (d.id) {
@@ -155,6 +158,7 @@ export const PipelineTable: React.FC<PipelineTableProps> = ({
                       >
                         <Trash2 size={14} />
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>

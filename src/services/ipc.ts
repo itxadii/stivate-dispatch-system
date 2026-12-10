@@ -1,8 +1,29 @@
-import type { AppSettings, Dispatch, DispatchItem, PullListMaster, DashboardStats, PipelineStats } from '../types';
+import type { AppSettings, Dispatch, DispatchItem, PullListMaster, DashboardStats, PipelineStats, AuthStatus, AppUser, Role } from '../types';
 
 declare global {
   interface Window {
     electronAPI: {
+      auth: {
+        status(): Promise<AuthStatus>;
+        setup(input: { areaCode: string; areaName: string; ownerDisplayName: string; ownerPassword: string }): Promise<{ recoveryKey: string; backfilled: number; status: AuthStatus }>;
+        login(username: string, password: string): Promise<AuthStatus>;
+        logout(): Promise<AuthStatus>;
+        lock(): Promise<AuthStatus>;
+        unlock(password: string): Promise<AuthStatus>;
+        touch(): Promise<void>;
+        changePassword(currentPassword: string, newPassword: string): Promise<AuthStatus>;
+        recoverOwner(recoveryKey: string, newPassword: string): Promise<{ ok: boolean }>;
+        onChanged(callback: (status: AuthStatus) => void): () => void;
+      };
+      users: {
+        list(): Promise<AppUser[]>;
+        create(input: { username: string; displayName: string; role: Role; temporaryPassword: string }): Promise<AppUser>;
+        update(id: number, changes: { displayName?: string; role?: Role; active?: boolean }): Promise<AppUser>;
+        resetPassword(id: number, temporaryPassword: string): Promise<AppUser>;
+      };
+      area: {
+        rename(areaName: string): Promise<AuthStatus>;
+      };
       settings: {
         load(): Promise<AppSettings>;
         save(settings: AppSettings): Promise<boolean>;
@@ -58,6 +79,43 @@ declare global {
 }
 
 const api = typeof window !== 'undefined' ? window.electronAPI : null;
+
+/**
+ * Errors from the main process arrive as "Error invoking remote method 'x': Error: CODE: message".
+ * Returns { code, message } so screens can show the plain message and react to the code.
+ */
+export const parseIpcError = (err: unknown): { code: string; message: string } => {
+  const raw = String((err as Error)?.message ?? err ?? '');
+  const cleaned = raw.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  const m = /^([A-Z_]+): (.*)$/s.exec(cleaned);
+  return m ? { code: m[1], message: m[2] } : { code: 'ERROR', message: cleaned || 'Something went wrong.' };
+};
+
+const needApi = () => {
+  if (!api) throw new Error('Electron API not available');
+  return api;
+};
+
+export const authService = {
+  status: () => needApi().auth.status(),
+  setup: (input: { areaCode: string; areaName: string; ownerDisplayName: string; ownerPassword: string }) => needApi().auth.setup(input),
+  login: (username: string, password: string) => needApi().auth.login(username, password),
+  logout: () => needApi().auth.logout(),
+  lock: () => needApi().auth.lock(),
+  unlock: (password: string) => needApi().auth.unlock(password),
+  touch: () => (api ? api.auth.touch() : Promise.resolve()),
+  changePassword: (currentPassword: string, newPassword: string) => needApi().auth.changePassword(currentPassword, newPassword),
+  recoverOwner: (recoveryKey: string, newPassword: string) => needApi().auth.recoverOwner(recoveryKey, newPassword),
+  onChanged: (callback: (status: AuthStatus) => void) => (api ? api.auth.onChanged(callback) : () => {}),
+};
+
+export const usersService = {
+  list: () => needApi().users.list(),
+  create: (input: { username: string; displayName: string; role: Role; temporaryPassword: string }) => needApi().users.create(input),
+  update: (id: number, changes: { displayName?: string; role?: Role; active?: boolean }) => needApi().users.update(id, changes),
+  resetPassword: (id: number, temporaryPassword: string) => needApi().users.resetPassword(id, temporaryPassword),
+  renameArea: (areaName: string) => needApi().area.rename(areaName),
+};
 
 export const settingsService = {
   load: async (): Promise<AppSettings> => {

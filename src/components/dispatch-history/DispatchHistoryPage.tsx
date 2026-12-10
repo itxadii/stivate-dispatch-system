@@ -6,6 +6,7 @@ import { HistoryHeaderAndFilters } from './HistoryHeaderAndFilters';
 import { HistoryTable } from './HistoryTable';
 import { HistoryDetailModal } from './HistoryDetailModal';
 import { HistoryDeleteModal } from './HistoryDeleteModal';
+import { useAuth } from '../../auth/context';
 
 export interface DispatchHistoryProps {
   onEditDispatch?: (id: number) => void;
@@ -13,7 +14,11 @@ export interface DispatchHistoryProps {
 
 export const DispatchHistoryPage: React.FC<DispatchHistoryProps> = ({ onEditDispatch }) => {
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
-  const [recentCompletedIds, setRecentCompletedIds] = useState<number[]>([]);
+  const { can } = useAuth();
+  const canManageCompleted = can('shift_lead');
+  const [recentCompletedIdsRaw, setRecentCompletedIds] = useState<number[]>([]);
+  // The last 5 completed DCs stay editable, for shift leads and admins only.
+  const recentCompletedIds = canManageCompleted ? recentCompletedIdsRaw : [];
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);

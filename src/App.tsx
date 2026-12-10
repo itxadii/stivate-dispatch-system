@@ -7,11 +7,18 @@ import { DispatchHistory } from './pages/DispatchHistory';
 import { DispatchPipeline } from './pages/DispatchPipeline';
 import { Reports } from './pages/Reports';
 import { Settings } from './pages/Settings';
-import { settingsService } from './services/ipc';
-import type { AppSettings } from './types';
+import { authService, parseIpcError, settingsService } from './services/ipc';
+import type { AppSettings, AuthStatus } from './types';
+import { AuthProvider } from './auth/AuthProvider';
+import { useAuth } from './auth/context';
+import { SetupScreen, LoginScreen, ForcedPasswordChange, LockOverlay } from './components/auth/AuthScreens';
 import './App.css';
 
-function App() {
+/** Which pages need more than the operator role (the main process enforces the same). */
+const TAB_MIN_ROLE = { reports: 'shift_lead', settings: 'admin' } as const;
+
+function MainApp() {
+  const { can } = useAuth();
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [previousTab, setPreviousTab] = useState<string>('dashboard');
   const [editDispatchId, setEditDispatchId] = useState<number | null>(null);
@@ -130,6 +137,12 @@ function App() {
 
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
+  // Never leave someone on a page their role can't open (e.g. after an admin changes their role).
+  const minRole = TAB_MIN_ROLE[activeTab as keyof typeof TAB_MIN_ROLE];
+  useEffect(() => {
+    if (minRole && !can(minRole)) setActiveTab('dashboard');
+  }, [minRole, can]);
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-100 font-sans relative">
       {/* Desktop Sidebar */}
@@ -222,6 +235,45 @@ function App() {
         </main>
       </div>
     </div>
+  );
+}
+
+/** Decides what to show: first-run setup, sign-in, forced password change, or the app (with the lock on top). */
+function AuthGate() {
+  const { status, setStatus } = useAuth();
+  if (status.setupRequired) return <SetupScreen status={status} onDone={setStatus} />;
+  if (!status.user) return <LoginScreen status={status} onSignedIn={setStatus} />;
+  if (status.user.mustChangePassword) return <ForcedPasswordChange />;
+  return (
+    <>
+      {/* Keyed by user: a different person signing in starts with a fresh app state. */}
+      <MainApp key={status.user.id} />
+      {status.locked && <LockOverlay />}
+    </>
+  );
+}
+
+function App() {
+  const [status, setStatus] = useState<AuthStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    authService.status().then(setStatus).catch((e) => setError(parseIpcError(e).message));
+  }, []);
+
+  if (error) {
+    return (
+      <div className="h-screen grid place-items-center p-6">
+        <div className="alert alert-danger max-w-md text-sm">The app could not start: {error}</div>
+      </div>
+    );
+  }
+  if (!status) return <div className="h-screen grid place-items-center text-sm text-slate-500">Starting…</div>;
+
+  return (
+    <AuthProvider initial={status}>
+      <AuthGate />
+    </AuthProvider>
   );
 }
 

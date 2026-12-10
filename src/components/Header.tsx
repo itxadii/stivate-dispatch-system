@@ -1,6 +1,80 @@
-import React, { useEffect, useState } from 'react';
-import { Database, Clock, WifiOff, Menu } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Database, Clock, WifiOff, Menu, ChevronDown, KeyRound, Lock, LogOut, MapPin } from 'lucide-react';
 import { databaseService } from '../services/ipc';
+import { useAuth } from '../auth/context';
+import { ChangePasswordModal } from './auth/AuthScreens';
+import { ROLE_LABELS } from '../types';
+
+/** Signed-in user: name and role, with change password, lock and sign out. */
+const UserMenu: React.FC = () => {
+  const { status, signOut, lockNow } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const user = status.user;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+
+  if (!user) return null;
+  const initials = user.displayName
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 h-8 pl-1 pr-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition-colors cursor-pointer"
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <span className="w-6 h-6 rounded-md bg-brand text-slate-900 text-2xs font-black grid place-items-center">{initials}</span>
+        <span className="hidden lg:flex flex-col items-start leading-none text-left">
+          <span className="text-xs font-bold text-slate-800 max-w-[10rem] truncate">{user.displayName}</span>
+          <span className="text-2xs text-slate-500 mt-0.5">{ROLE_LABELS[user.role]}</span>
+        </span>
+        <ChevronDown size={14} className="text-slate-400" />
+      </button>
+
+      {open && (
+        <div role="menu" className="absolute right-0 top-full mt-2 w-60 card p-1.5 z-40 shadow-lg">
+          <div className="px-2.5 py-2 border-b border-slate-100 mb-1">
+            <div className="text-sm font-bold text-slate-900 truncate">{user.displayName}</div>
+            <div className="text-xs text-slate-500 truncate">{user.username}</div>
+            <div className="text-2xs font-bold text-slate-600 mt-1">{ROLE_LABELS[user.role]}{user.isOwner ? ' · Owner' : ''}</div>
+          </div>
+          <button type="button" role="menuitem" className="btn btn-ghost btn-sm w-full justify-start" onClick={() => { setOpen(false); setChanging(true); }}>
+            <KeyRound size={15} /> Change password
+          </button>
+          <button type="button" role="menuitem" className="btn btn-ghost btn-sm w-full justify-start" onClick={() => { setOpen(false); void lockNow(); }}>
+            <Lock size={15} /> Lock screen
+          </button>
+          <button type="button" role="menuitem" className="btn btn-ghost btn-sm w-full justify-start text-rose-600" onClick={() => { setOpen(false); void signOut(); }}>
+            <LogOut size={15} /> Sign out
+          </button>
+        </div>
+      )}
+
+      <ChangePasswordModal isOpen={changing} onClose={() => setChanging(false)} />
+    </div>
+  );
+};
 
 interface HeaderProps {
   title: string;
@@ -13,6 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
   companyName,
   onToggleMobileSidebar,
 }) => {
+  const { status } = useAuth();
   const [time, setTime] = useState<string>('');
   const [dbActive, setDbActive] = useState<boolean>(true);
 
@@ -27,6 +102,8 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   useEffect(() => {
+    // The main process refuses reads while the screen is locked; don't report that as a database fault.
+    if (status.locked) return;
     const checkDb = async () => {
       try {
         await databaseService.getDashboardStats();
@@ -39,7 +116,7 @@ export const Header: React.FC<HeaderProps> = ({
     checkDb();
     const interval = setInterval(checkDb, 5000);
     return () => clearInterval(interval);
-  }, []);
+  }, [status.locked]);
 
   return (
     <header className="bg-white border-b border-slate-200 h-16 px-3 sm:px-6 flex items-center justify-between select-none shrink-0 gap-2">
@@ -58,7 +135,18 @@ export const Header: React.FC<HeaderProps> = ({
         <span className="text-sm text-slate-500 hidden md:inline whitespace-nowrap truncate">{companyName}</span>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+        {/* Area this PC dispatches for: it is part of every DC number */}
+        {status.areaCode && (
+          <div
+            className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-black text-slate-800 font-mono tracking-wider whitespace-nowrap"
+            title={`Area ${status.areaCode}${status.areaName ? ` · ${status.areaName}` : ''}`}
+          >
+            <MapPin size={14} className="text-slate-400 flex-shrink-0" />
+            {status.areaCode}
+          </div>
+        )}
+
         {/* Offline indicator */}
         <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 whitespace-nowrap">
           <WifiOff size={14} className="text-slate-400 flex-shrink-0" />
@@ -83,6 +171,8 @@ export const Header: React.FC<HeaderProps> = ({
           <Clock size={14} className="text-slate-400 flex-shrink-0" />
           <span>{time}</span>
         </div>
+
+        <UserMenu />
       </div>
     </header>
   );

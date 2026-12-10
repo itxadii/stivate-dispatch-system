@@ -67,6 +67,9 @@ export interface Dispatch {
   verify_by?: string;
   transaction_type?: string;
   created_by: string;
+  completed_by?: string | null;
+  last_edited_by?: string | null;
+  area_code?: string | null;
   created_at?: string;
   status?: 'loading' | 'ready' | 'completed';
   is_empty_pallets?: boolean | number;
@@ -165,4 +168,58 @@ export interface PipelineStats {
   completedTodayCount: number;
   pendingPullLists: number;
   totalPullListsToday: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Login & roles (desktop, offline)                                    */
+/* ------------------------------------------------------------------ */
+
+export type Role = 'operator' | 'shift_lead' | 'admin';
+
+export const ROLE_LABELS: Record<Role, string> = {
+  operator: 'Operator',
+  shift_lead: 'Shift lead',
+  admin: 'Admin',
+};
+
+export const ROLE_DESCRIPTIONS: Record<Role, string> = {
+  operator: 'Scan, create and print dispatches',
+  shift_lead: 'Also complete dispatches, edit recent completed ones, reports and exports',
+  admin: 'Also manage users, settings, backups and updates',
+};
+
+const ROLE_RANK: Record<Role, number> = { operator: 1, shift_lead: 2, admin: 3 };
+export const roleAtLeast = (role: Role | undefined | null, min: Role) => Boolean(role && ROLE_RANK[role] >= ROLE_RANK[min]);
+
+export interface SessionUser {
+  id: number;
+  username: string;
+  displayName: string;
+  role: Role;
+  isOwner: boolean;
+  mustChangePassword: boolean;
+}
+
+export interface AuthStatus {
+  setupRequired: boolean;
+  areaCode: string | null;
+  areaName: string | null;
+  deviceId: string | null;
+  ownerUsername: string;
+  user: SessionUser | null;
+  locked: boolean;
+  policy: { idleMinutes: number; maxFailedAttempts: number; lockoutMinutes: number; minPasswordLength: number };
+}
+
+export interface AppUser {
+  id: number;
+  username: string;
+  displayName: string;
+  role: Role;
+  active: boolean;
+  isOwner: boolean;
+  mustChangePassword: boolean;
+  lockedUntil: string | null;
+  lastLoginAt: string | null;
+  createdAt: string | null;
 }

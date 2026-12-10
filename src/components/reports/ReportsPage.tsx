@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { databaseService, settingsService } from '../../services/ipc';
 import { CardHeader } from '../ui';
 import { BarChart3 } from 'lucide-react';
-import { ReportsUnlockGate } from './ReportsUnlockGate';
 import { ReportControls } from './ReportControls';
 import type { ReportType } from './ReportControls';
 import { LoadingSummaryTable } from './LoadingSummaryTable';
@@ -10,7 +9,6 @@ import { StandardReportTable } from './StandardReportTable';
 import { exportLoadingSummaryExcel, exportReportCsv } from './reportUtils';
 
 export const ReportsPage: React.FC = () => {
-  const [isUnlocked, setIsUnlocked] = useState(false);
   const [reportType, setReportType] = useState<ReportType>('loading-summary');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -47,10 +45,8 @@ export const ReportsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    if (isUnlocked) {
-      fetchReport();
-    }
-  }, [reportType, startDate, endDate, selectedDestination, isUnlocked]);
+    fetchReport();
+  }, [reportType, startDate, endDate, selectedDestination]);
 
   const handleExportExcel = () => {
     if (reportData.length === 0) return;
@@ -61,10 +57,6 @@ export const ReportsPage: React.FC = () => {
       exportReportCsv(reportData, reportType);
     }
   };
-
-  if (!isUnlocked) {
-    return <ReportsUnlockGate onUnlockSuccess={() => setIsUnlocked(true)} />;
-  }
 
   return (
     <div className="space-y-6">

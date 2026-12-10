@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Printer, Barcode, FileText, Play, CheckCircle } from 
 import { AnimatedStatusButton } from '../animations';
 import type { ButtonStatus } from '../animations';
 import type { Dispatch, DispatchItem } from '../../types';
+import { useAuth } from '../../auth/context';
 
 interface NewDispatchHeaderProps {
   editId?: number | null;
@@ -33,6 +34,7 @@ export const NewDispatchHeader: React.FC<NewDispatchHeaderProps> = ({
   onMarkReady,
   onOpenConfirmComplete,
 }) => {
+  const canComplete = useAuth().can('shift_lead');
   return (
     <div className="card px-5 py-4 flex flex-wrap items-center justify-between gap-4">
       <div className="flex items-center gap-3">
@@ -127,8 +129,13 @@ export const NewDispatchHeader: React.FC<NewDispatchHeaderProps> = ({
           />
         )}
 
-        {/* Complete Dispatch Action (if status is ready) */}
-        {dispatch.id && dispatch.status === 'ready' && (
+        {/* Complete Dispatch Action (if status is ready): shift leads and admins only */}
+        {dispatch.id && dispatch.status === 'ready' && !canComplete && (
+          <span className="badge badge-neutral" title="A shift lead or admin completes the dispatch">
+            Waiting for a shift lead to complete
+          </span>
+        )}
+        {dispatch.id && dispatch.status === 'ready' && canComplete && (
           <button
             onClick={onOpenConfirmComplete}
             disabled={loading}

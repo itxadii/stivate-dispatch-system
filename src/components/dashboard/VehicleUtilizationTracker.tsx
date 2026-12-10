@@ -15,7 +15,8 @@ interface VehicleUtilizationTrackerProps {
   trackerDateBoundaries: { startStr: string; endStr: string; label: string };
   trackerDispatchesList: Dispatch[];
   settings: any;
-  onOpenExportModal: () => void;
+  /** Omitted for operators: the PDF export is for shift leads and admins. */
+  onOpenExportModal?: () => void;
   onEditDispatch: (id: number) => void;
   formatDateTimeDisplay: (dateStr: string) => string;
 }
@@ -172,6 +173,7 @@ export const VehicleUtilizationTracker: React.FC<VehicleUtilizationTrackerProps>
             </div>
           )}
 
+          {onOpenExportModal && (
           <button
             type="button"
             onClick={onOpenExportModal}
@@ -181,6 +183,7 @@ export const VehicleUtilizationTracker: React.FC<VehicleUtilizationTrackerProps>
             <FileDown size={14} />
             <span>Export PDF</span>
           </button>
+          )}
           </>
         }
       />

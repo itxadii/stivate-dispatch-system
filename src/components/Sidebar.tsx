@@ -1,6 +1,8 @@
 import React from 'react';
 import { LayoutDashboard, Truck, History, BarChart3, Settings, X, PanelLeftClose } from 'lucide-react';
 import { ThreeDBox } from './ThreeDBox';
+import { useAuth } from '../auth/context';
+import type { Role } from '../types';
 
 interface SidebarProps {
   activeTab: string;
@@ -17,13 +19,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed = false,
   onToggleCollapse
 }) => {
-  const menuItems = [
+  const { can } = useAuth();
+  const allItems: { id: string; name: string; icon: typeof Settings; shortcut?: string; minRole?: Role }[] = [
     { id: 'dashboard', name: 'Dashboard', icon: LayoutDashboard },
     { id: 'pipeline', name: 'Dispatch pipeline', icon: Truck, shortcut: 'Ctrl+N' },
     { id: 'completed', name: 'Completed', icon: History, shortcut: 'Ctrl+H' },
-    { id: 'reports', name: 'Reports', icon: BarChart3 },
-    { id: 'settings', name: 'Settings', icon: Settings },
+    { id: 'reports', name: 'Reports', icon: BarChart3, minRole: 'shift_lead' },
+    { id: 'settings', name: 'Settings', icon: Settings, minRole: 'admin' },
   ];
+  const menuItems = allItems.filter((item) => !item.minRole || can(item.minRole));
 
   const getBoxRotationDegrees = (tab: string) => {
     switch (tab) {

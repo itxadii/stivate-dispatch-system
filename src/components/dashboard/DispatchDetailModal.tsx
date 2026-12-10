@@ -47,6 +47,8 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
           <MetaField label="Destination address" className="col-span-2">{dispatch.address || '—'}</MetaField>
           <MetaField label="Total parts"><span className="font-mono tabular-nums">{dispatch.total_parts || 0}</span></MetaField>
           <MetaField label="Created by">{dispatch.created_by || 'Operator'}</MetaField>
+          {dispatch.completed_by && <MetaField label="Completed by">{dispatch.completed_by}</MetaField>}
+          {dispatch.last_edited_by && <MetaField label="Last edited by">{dispatch.last_edited_by}</MetaField>}
           <MetaField label="Particular">{dispatch.particular || 'AS PER LIST'}</MetaField>
           <MetaField label="Transaction">{dispatch.transaction_type || '—'}</MetaField>
         </div>

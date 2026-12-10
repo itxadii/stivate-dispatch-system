@@ -49,6 +49,8 @@ export const HistoryDetailModal: React.FC<HistoryDetailModalProps> = ({
           </MetaField>
           <MetaField label="Destination address" className="col-span-2">{selectedDispatch.address}</MetaField>
           <MetaField label="Created by">{selectedDispatch.created_by}</MetaField>
+          {selectedDispatch.completed_by && <MetaField label="Completed by">{selectedDispatch.completed_by}</MetaField>}
+          {selectedDispatch.last_edited_by && <MetaField label="Last edited by">{selectedDispatch.last_edited_by}</MetaField>}
           <MetaField label="Total parts"><span className="font-mono tabular-nums">{selectedDispatch.total_parts}</span></MetaField>
           <MetaField label="Particular">{selectedDispatch.particular || 'AS PER LIST'}</MetaField>
           <MetaField label="Scanned by">{selectedDispatch.scanning_by || '—'}</MetaField>

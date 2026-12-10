@@ -168,9 +168,9 @@ export const setup = (input: { areaCode: string; areaName: string; ownerDisplayN
     setMeta('setup_completed_at', nowIso());
 
     db.prepare(
-      `INSERT INTO users (name, username, display_name, role, password_hash, password_salt, active, is_owner, created_at, password_changed_at)
-       VALUES (?, ?, ?, 'admin', ?, ?, 1, 1, ?, ?)`
-    ).run(displayName, OWNER_USERNAME, displayName, pw.hash, pw.salt, nowIso(), nowIso());
+      `INSERT INTO users (name, username, display_name, role, password_hash, password_salt, active, is_owner, created_at, password_changed_at, last_login_at)
+       VALUES (?, ?, ?, 'admin', ?, ?, 1, 1, ?, ?, ?)`
+    ).run(displayName, OWNER_USERNAME, displayName, pw.hash, pw.salt, nowIso(), nowIso(), nowIso()); // setup signs the owner in
 
     // Every existing dispatch on this PC was made in this area.
     backfilled = db.prepare('UPDATE dispatches SET area_code = ? WHERE area_code IS NULL').run(areaCode).changes;

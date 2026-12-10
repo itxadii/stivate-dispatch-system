@@ -8,7 +8,7 @@ import { LogisticsDropdownOptions } from './LogisticsDropdownOptions';
 import { BackupOperations } from './BackupOperations';
 import { ApplicationUpdates } from './ApplicationUpdates';
 import { DocumentationAndFeedbackCards } from './DocumentationAndFeedbackCards';
-import { UnlockModal } from './UnlockModal';
+import { UsersManager } from './UsersManager';
 import { PolicyAndDocModals } from './PolicyAndDocModals';
 
 interface SettingsPageProps {
@@ -84,8 +84,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
   const [uploadingLive, setUploadingLive] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [restoringCloud, setRestoringCloud] = useState(false);
-  const [isUnlocked, setIsUnlocked] = useState(false);
-  const [showUnlockModal, setShowUnlockModal] = useState(false);
   const [currentVersion, setCurrentVersion] = useState('1.0.0');
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [checkingForUpdates, setCheckingForUpdates] = useState(false);
@@ -548,25 +546,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
 
   return (
     <div className="space-y-6">
-      {/* Top Header & Lock Status */}
-      <SettingsHeader
-        isUnlocked={isUnlocked}
-        onLock={() => setIsUnlocked(false)}
-        onUnlockClick={() => setShowUnlockModal(true)}
-      />
+      {/* Settings is admin-only: the sidebar hides it and the main process checks every save. */}
+      <SettingsHeader />
 
-      <div className={`grid grid-cols-1 ${isUnlocked ? 'lg:grid-cols-3' : 'grid-cols-1'} gap-6`}>
+      <UsersManager />
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Form Column */}
-        <form onSubmit={handleSave} className={`${isUnlocked ? 'lg:col-span-2' : 'col-span-1'} card p-5 space-y-6 min-w-0`}>
+        <form onSubmit={handleSave} className="lg:col-span-2 card p-5 space-y-6 min-w-0">
           {message && (
             <div role="status" className={`alert ${message.type === 'success' ? 'alert-success' : 'alert-danger'}`}>
               {message.text}
             </div>
           )}
 
-          {/* General Settings: Visible ONLY when unlocked with password i3pl@123 */}
-          {isUnlocked && (
-            <>
+          <>
               <CompanyAndPrinterSettings
                 settings={settings}
                 onChange={handleChange}
@@ -593,10 +587,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
                 onSendDailyReportAll={handleSendDailyReportAll}
                 onSendTestReport={handleSendTestReport}
               />
-            </>
-          )}
+          </>
 
-          {/* Logistics Dropdown Options (Always visible) */}
+          {/* Logistics Dropdown Options */}
           <LogisticsDropdownOptions
             settings={settings}
             setSettings={setSettings}
@@ -613,13 +606,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
             vehicleSizesRaw={vehicleSizesRaw}
             setVehicleSizesRaw={setVehicleSizesRaw}
             saving={saving}
-            isUnlocked={isUnlocked}
+            isUnlocked
           />
         </form>
 
-        {/* Right Actions Column (Locked unless administrator unlocks with i3pl@123) */}
-        {isUnlocked && (
-          <div className="space-y-6 min-w-0">
+        {/* Right Actions Column */}
+        <div className="space-y-6 min-w-0">
             <BackupOperations
               settings={settings}
               backupMsg={backupMsg}
@@ -646,16 +638,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
             <DocumentationAndFeedbackCards
               onOpenPolicyModal={setActivePolicyModal}
             />
-          </div>
-        )}
+        </div>
       </div>
-
-      {/* Unlock Password Modal */}
-      <UnlockModal
-        isOpen={showUnlockModal}
-        onClose={() => setShowUnlockModal(false)}
-        onUnlockSuccess={() => setIsUnlocked(true)}
-      />
 
       {/* Privacy Policy, Security Policy, User Documentation & Feature Request Modal */}
       <PolicyAndDocModals
