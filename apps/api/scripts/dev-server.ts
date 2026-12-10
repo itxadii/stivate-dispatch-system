@@ -1,7 +1,7 @@
 /**
  * Local API for development, no AWS needed.
- *   npm run dev              → in-memory Postgres (PGlite), data lost on restart
- *   DATABASE_URL=... npm run dev → a real Neon dev branch
+ *   npm run dev          → Neon dev branch from apps/api/.env.dev.local (`neon env pull --branch dev --file .env.dev.local`)
+ *   npm run dev:memory   → in-memory Postgres (PGlite), data lost on restart
  *
  * Auth: there is no API Gateway locally, so pass the claims you want to act as:
  *   curl -H 'x-dev-claims: {"sub":"me","email":"me@x.com","cognito:groups":"[org_admin]"}' localhost:8787/me
@@ -23,7 +23,8 @@ const port = Number(process.env.PORT ?? 8787);
 let openDb;
 if (process.env.DATABASE_URL) {
   openDb = openNeon(process.env.DATABASE_URL);
-  console.log('Using Neon from DATABASE_URL');
+  const host = new URL(process.env.DATABASE_URL).hostname;
+  console.log(`Using Neon${process.env.NEON_BRANCH ? ` branch "${process.env.NEON_BRANCH}"` : ''} at ${host}`);
 } else {
   const db = drizzle({ client: new PGlite(), schema }) as unknown as Db;
   await migrate(db as never, { migrationsFolder: path.join(here, '..', 'migrations') });

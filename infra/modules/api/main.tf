@@ -8,60 +8,8 @@ terraform {
   }
 }
 
-variable "name_prefix" {
-  type = string
-}
-
-variable "stage" {
-  type = string
-}
-
-variable "source_dir" {
-  type = string
-}
-
-variable "app_version" {
-  type    = string
-  default = "dev"
-}
-
-variable "ssm_prefix" {
-  type = string
-}
-
-variable "neon_url_param_name" {
-  type = string
-}
-
-variable "jwt_issuer" {
-  type = string
-}
-
-variable "jwt_audiences" {
-  description = "Cognito app client ids allowed to call the API"
-  type        = list(string)
-}
-
-variable "throttle_rate" {
-  type    = number
-  default = 50
-}
-
-variable "throttle_burst" {
-  type    = number
-  default = 100
-}
-
-variable "reserved_concurrency" {
-  type    = number
-  default = 20
-}
-
-variable "alarm_topic_arn" {
-  type = string
-}
-
 data "aws_region" "current" {}
+
 data "aws_caller_identity" "current" {}
 
 locals {
@@ -171,7 +119,6 @@ resource "aws_lambda_permission" "apigw" {
 /* ------------------------------------------------------------------ */
 /* Alarms                                                              */
 /* ------------------------------------------------------------------ */
-
 resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_name          = "${var.name_prefix}-api-5xx"
   alarm_description   = "API returned server errors"
@@ -256,16 +203,4 @@ resource "aws_cloudwatch_metric_alarm" "client_errors" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = [var.alarm_topic_arn]
-}
-
-output "api_url" {
-  value = aws_apigatewayv2_api.this.api_endpoint
-}
-
-output "api_id" {
-  value = aws_apigatewayv2_api.this.id
-}
-
-output "function_name" {
-  value = module.fn.function_name
 }

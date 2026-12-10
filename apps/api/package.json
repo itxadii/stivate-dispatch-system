@@ -9,13 +9,20 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx scripts/migrate.ts",
+    "db:migrate": "tsx --env-file-if-exists=.env.dev.local scripts/migrate.ts",
+    "db:migrate:staging": "tsx --env-file=.env.staging.local scripts/migrate.ts",
+    "db:migrate:production": "tsx --env-file=.env.local scripts/migrate.ts",
     "build": "node build.mjs",
-    "dev": "tsx watch scripts/dev-server.ts",
-    "admin": "tsx scripts/admin.ts"
+    "dev": "tsx watch --env-file-if-exists=.env.dev.local scripts/dev-server.ts",
+    "dev:memory": "tsx watch scripts/dev-server.ts",
+    "admin": "tsx --env-file-if-exists=.env.dev.local scripts/admin.ts",
+    "smoke:dev": "node --env-file=.env.dev.local scripts/smoke.mjs",
+    "smoke:staging": "node --env-file=.env.staging.local scripts/smoke.mjs"
   },
   "dependencies": {
     "@dispatch/shared": "file:../../packages/shared",
+    "@neon/config": "^1.14.19",
+    "@neon/env": "^2.1.21",
     "@neondatabase/serverless": "^1.0.0",
     "drizzle-orm": "^0.45.0",
     "hono": "^4.10.0"

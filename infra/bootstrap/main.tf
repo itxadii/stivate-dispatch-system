@@ -25,38 +25,11 @@ provider "aws" {
   }
 }
 
-variable "aws_region" {
-  type    = string
-  default = "ap-south-1"
-}
-
-variable "github_repo" {
-  description = "owner/repo allowed to deploy"
-  type        = string
-  default     = "itxadii/stivate-invoice-system-i3pl"
-}
-
-variable "environments" {
-  description = "GitHub environments that deploy into THIS account, e.g. [\"dev\",\"staging\"] or [\"prod\"]"
-  type        = list(string)
-}
-
-variable "deploy_policy_arn" {
-  description = <<-EOT
-    Policy attached to the deploy roles. Terraform must create IAM roles, Lambdas,
-    API Gateway, Cognito, S3, SNS, SQS, Scheduler and SSM parameters, so this
-    starts broad. Tighten to a custom policy once the resource set is stable.
-  EOT
-  type        = string
-  default     = "arn:aws:iam::aws:policy/AdministratorAccess"
-}
-
 data "aws_caller_identity" "current" {}
 
 /* ------------------------------------------------------------------ */
 /* State bucket                                                        */
 /* ------------------------------------------------------------------ */
-
 resource "aws_kms_key" "state" {
   description             = "Encrypts Terraform state (contains the Neon connection string)"
   enable_key_rotation     = true
@@ -119,7 +92,6 @@ resource "aws_s3_bucket_policy" "state" {
 /* ------------------------------------------------------------------ */
 /* GitHub Actions OIDC                                                 */
 /* ------------------------------------------------------------------ */
-
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"]
@@ -211,16 +183,4 @@ resource "aws_iam_role_policy" "plan_state" {
       { Effect = "Allow", Action = ["ssm:GetParameter", "ssm:GetParameters"], Resource = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/dispatch/*" },
     ]
   })
-}
-
-output "state_bucket" {
-  value = aws_s3_bucket.state.bucket
-}
-
-output "deploy_role_arns" {
-  value = { for k, r in aws_iam_role.deploy : k => r.arn }
-}
-
-output "plan_role_arn" {
-  value = aws_iam_role.plan.arn
 }

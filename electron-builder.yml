@@ -4,7 +4,7 @@ copyright: Copyright © 2024 I3PL India Pvt Ltd. All rights reserved.
 publish:
   provider: github
   owner: itxadii
-  repo: stivate-invoice-system-i3pl
+  repo: stivate-dispatch-system
 directories:
   output: dist
   buildResources: build

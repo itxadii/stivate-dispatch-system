@@ -26,6 +26,15 @@ infra/
     backend.hcl.example   state bucket settings (copy to backend.hcl locally)
 ```
 
+Every module and root uses the same file split:
+
+| File | Holds |
+|---|---|
+| `main.tf` | `terraform {}` requirements, `locals`, `data`, `resource` and `module` blocks |
+| `variables.tf` | every `variable` (the module's inputs) |
+| `outputs.tf` | every `output` (what the module hands back to its caller) |
+| `backend.tf`, `terraform.tfvars` | environment roots only: state location and that environment's settings |
+
 ### How the modules fit together
 
 ```
@@ -69,7 +78,7 @@ logic is in the modules, so dev, staging and prod are built from identical code.
 
 | Secret | Where it lives | Who creates it |
 |---|---|---|
-| Neon connection strings | SSM `/dispatch/<stage>/neon-url` (pooled, app) and `/neon-url-direct` (migrations) | Terraform (`neon` module) |
+| Neon connection strings | SSM `/dispatch/<stage>/neon-url` (pooled, app) and `/neon-url-direct` (migrations) | Terraform (`neon` module) when `manage_neon = true`; **you, with the AWS CLI**, when `manage_neon = false` (dev today, see §3.7) |
 | SMTP password (Phase 2 emails) | SSM `/dispatch/<stage>/smtp-password` | **You, by hand** (kept out of Terraform state) |
 | Neon API key | GitHub environment secret `NEON_API_KEY` | You |
 | AWS credentials for CI | none: GitHub OIDC assumes a role | `bootstrap` |
@@ -78,8 +87,9 @@ logic is in the modules, so dev, staging and prod are built from identical code.
 aws ssm put-parameter --name /dispatch/prod/smtp-password --type SecureString --value '<password>'
 ```
 
-**Terraform state contains the Neon connection strings.** The state bucket is KMS-encrypted,
-versioned and private. Only the deploy/plan roles and admins should be able to read it.
+**With `manage_neon = true`, Terraform state contains the Neon connection strings.** The state bucket is
+KMS-encrypted, versioned and private. Only the deploy/plan roles and admins should be able to read it.
+With `manage_neon = false` the Neon password never enters Terraform state.
 
 ---
 
@@ -139,6 +149,64 @@ export DATABASE_URL="$(aws ssm get-parameter --name /dispatch/dev/neon-url-direc
 npm run db:migrate --prefix ../../../apps/api
 ```
 Staging and prod are then deployed by GitHub Actions (§4), not by hand.
+
+### 3.7 Dev and staging as actually deployed (existing Neon project)
+
+The Neon project already existed (`winter-morning-70236319`, org "I3pl India", region
+`aws-ap-southeast-1`), so dev uses it instead of having Terraform create one:
+
+| Neon branch | Used by | Notes |
+|---|---|---|
+| `production` | the future prod environment | Schema migrated, **no data** |
+| `staging` | the AWS staging environment | Long-lived, created from `production` |
+| `dev` | the AWS dev environment and local `npm run dev` | Long-lived (no expiry), created from `production` |
+
+`infra/envs/dev/main.tf` and `infra/envs/staging/main.tf` set `manage_neon = false` and
+`enable_smoke_test_client = true`. How they were set up (Stivate AWS account `412611737486`;
+staging is the same with `staging` in place of `dev`):
+
+```bash
+# Neon (from apps/api; `neon` CLI signed in with `neon auth`)
+neon init -y --no-agent-setup --package-manager npm --org-id org-misty-cloud-48827600 \
+  --project-id winter-morning-70236319 --branch production --services postgres   # writes .neon, neon.ts, .env.local
+neon deploy                                                     # Postgres only; no changes needed
+neon branches create --name dev --parent production --no-secrets
+neon env pull --branch dev --file .env.dev.local               # git-ignored
+npm run db:migrate              # dev branch, direct endpoint
+npm run db:migrate:staging      # staging branch (.env.staging.local)
+npm run db:migrate:production   # production branch, direct endpoint (after dev passed)
+
+# SSM: dev branch URLs for the Lambdas (Git Bash: set MSYS_NO_PATHCONV=1 so /dispatch/... isn't rewritten)
+aws ssm put-parameter --name /dispatch/dev/neon-url        --type SecureString --value file://pooled.txt
+aws ssm put-parameter --name /dispatch/dev/neon-url-direct --type SecureString --value file://direct.txt
+
+# Terraform
+cd infra/bootstrap && terraform apply -var 'environments=["dev","staging"]'
+cd ../envs/dev && terraform init -backend-config=../backend.hcl && terraform apply
+
+# Prove it end to end (creates and removes a test user + test data)
+cd apps/api && npm run smoke:dev && npm run smoke:staging
+```
+
+**Endpoints:**
+
+| | dev | staging |
+|---|---|---|
+| API | `https://tn9n5twdga.execute-api.ap-south-1.amazonaws.com` | `https://20bkdhmqu2.execute-api.ap-south-1.amazonaws.com` |
+| Login page | `https://i3pl-dispatch-dev.auth.ap-south-1.amazoncognito.com` | `https://i3pl-dispatch-staging.auth.ap-south-1.amazoncognito.com` |
+| User pool | `ap-south-1_6pRliBxN0` | `ap-south-1_OleO1mvrS` |
+| Desktop client id | `3h4j7k92hfksjte91p7tsb8smp` | `h7gpn8g16ort2gcc7rf4gdcl7` |
+| Data bucket | `dispatch-dev-data-412611737486` | `dispatch-staging-data-412611737486` |
+| Neon branch | `dev` | `staging` |
+
+**Smoke-test client (dev only):** `enable_smoke_test_client = true` creates an extra Cognito app
+client allowing `ADMIN_USER_PASSWORD_AUTH`, so `scripts/smoke.mjs` can sign a throwaway user in
+from the AWS CLI and call the deployed API with a real token. It needs AWS admin credentials, and
+the platform module refuses to create it in prod.
+
+**Desktop token refresh:** the desktop client has refresh-token rotation on. Cognito then forbids
+`ALLOW_REFRESH_TOKEN_AUTH`, so the desktop app must refresh through the login page's
+`/oauth2/token` endpoint (`grant_type=refresh_token`) and always keep the newest refresh token.
 
 ### 3.6 Create the first users
 Users are invited by an admin; there is no self sign-up.
@@ -203,3 +271,6 @@ Workflows live in [`.github/workflows/`](../.github/workflows).
 - **`prevent_destroy` is on in every environment.** To tear down dev, remove those blocks deliberately first.
 - **Cognito callback uses `http://localhost:47100`.** Cognito only allows plain HTTP for `localhost`, and the port must match the desktop app exactly.
 - **The Neon Terraform provider is community-maintained** (`kislerdm/neon`). If it ever lacks something, create that piece with `neonctl` and keep the rest in Terraform.
+- **Prod still defaults to `manage_neon = true`** (Terraform creates a Neon project). Dev and staging use branches of the existing project; prod should most likely use its `production` branch the same way.
+- **Dev and staging have no alarm email.** `alarm_emails = []` in their `terraform.tfvars`; add an address to receive alarms.
+- **Users created on first sign-in have a blank email.** Cognito access tokens carry no email, so the API stores none until an admin assigns the user (`PUT /admin/users` or `npm run admin -- user:assign`). Fix in Phase 1b.

@@ -25,3 +25,7 @@ output "data_bucket" {
 output "jobs_dlq_url" {
   value = module.platform.jobs_dlq_url
 }
+
+output "cognito_smoke_test_client_id" {
+  value = module.platform.cognito_smoke_test_client_id
+}

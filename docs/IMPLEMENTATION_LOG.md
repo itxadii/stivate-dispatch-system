@@ -11,12 +11,64 @@ Related: [plan](MULTI_WAREHOUSE_ONLINE_PLAN.md) · [infrastructure](INFRASTRUCTU
 
 | Phase | Status |
 |---|---|
-| 0. Security & groundwork | **Code done.** Secret rotation and AWS/Neon/GitHub setup still to be done by you (see below). |
-| 1a. Auth + schema + API | **Done and tested locally.** Not yet deployed to AWS. |
+| 0. Security & groundwork | **Dev done**: AWS bootstrap, Neon linked. Secret rotation and GitHub environments still to do. |
+| 1a. Auth + schema + API | **Deployed to AWS dev and staging and verified end to end** (2026-12-11). Prod not deployed. |
 | 1b. Desktop on the central DC system | Not started. The API contract it needs is ready ([API.md §5](API.md#5-sync-protocol-for-the-desktop-app-phase-1b)). |
 | 1c. Migration & pilot | Not started |
 | 2. Next.js management web | Not started |
 | 3. Hardening | Not started |
+
+---
+
+## 2026-12-11 (later): staging deployed
+
+- **Neon:** a `staging` branch was created from `production`. It has the same 12-table schema and no data.
+- **AWS staging (same Stivate account):** 45 resources, configured like dev (`manage_neon = false`, smoke-test client on). The URLs went into `/dispatch/staging/*` in SSM.
+- **Smoke test:** renamed `scripts/smoke.mjs`, run with `npm run smoke:dev` or `npm run smoke:staging`. It refuses to run against production. **Both stages: 14/14.**
+
+## 2026-12-11: Neon connected, dev deployed to AWS
+
+### Done
+- **Neon:** linked `apps/api` to project `winter-morning-70236319` (org "I3pl India") with `neon init` and `neon deploy` (Postgres only).
+  - Created a long-lived **`dev` branch** from `production`.
+  - Ran the migration on `dev` first, then on `production`.
+  - **Both branches have the 12-table schema and no data.**
+- **Wiring (`apps/api`):**
+  - Connection strings live in git-ignored `.env.local` (production) and `.env.dev.local` (dev), pulled with `neon env pull`.
+  - `db:migrate` now refuses the pooled endpoint and uses `DATABASE_URL_UNPOOLED`.
+  - `dev`, `db:migrate` and `admin` default to the **dev branch**. Production needs the explicit `db:migrate:production`.
+  - Added `dev:memory` (PGlite) and `smoke:dev`.
+- **Neon agent tooling:** project-level Neon MCP server (`.mcp.json`, OAuth, no stored key) and the `neon` + `neon-postgres` skills.
+- **AWS dev (Stivate account 412611737486, ap-south-1):**
+  - Bootstrap applied: state bucket `dispatch-tfstate-412611737486`, GitHub OIDC, deploy and plan roles.
+  - `envs/dev` applied: **45 resources** (Lambdas, HTTP API, Cognito, S3, scheduler, alarms).
+- **Terraform changes:**
+  - Every module split into `main.tf` / `variables.tf` / `outputs.tf`.
+  - New `manage_neon` switch (dev uses the existing Neon `dev` branch; its URLs were put into SSM with the AWS CLI).
+  - New dev-only `enable_smoke_test_client`.
+  - Desktop Cognito client fixed: `ALLOW_REFRESH_TOKEN_AUTH` replaced with `ALLOW_USER_SRP_AUTH`, because Cognito rejects that flow alongside refresh-token rotation.
+
+### Verified
+- **API build and the 26 unit tests pass.**
+- **Local API against the Neon `dev` branch: 32/32 end-to-end checks.**
+  - Central DC numbering, including 6 parallel creates with no duplicates.
+  - Idempotent creates, version conflicts, status flow, permissions.
+  - Offline reserved numbers, sync push/pull, warehouse isolation, consolidated reports.
+  - Rows confirmed directly in Neon by SQL; test data removed afterwards.
+- **Deployed AWS dev (`npm run smoke:dev`): 14/14 checks.**
+  - The public health route works, and unauthenticated and garbage-token calls get 401 from API Gateway.
+  - Sign-in with a real Cognito token, then `/me`, create warehouse, create dispatch (`DC-SMK-…-001`), read back, report, client error.
+  - The row was confirmed in the Neon `dev` branch.
+  - The backup Lambda wrote 11 table files to S3.
+  - Clean-up left no test user or data behind.
+- **Terraform:** after the file split, `terraform plan` reports **"No changes"** for the live dev environment and the bootstrap.
+
+### Still to do
+- **Reset the Neon `neondb_owner` password.** It was pasted into chat. Then re-run `neon env pull` for both branches and update the two `/dispatch/dev/*` SSM parameters.
+- **Rotate the hard-coded AWS key and SMTP password** in the desktop app (plan §2).
+- **Decide how prod gets its database**: most likely the existing `production` branch, configured like dev and staging.
+- **Set up GitHub environments and variables** (INFRASTRUCTURE.md §3.3) before CI can deploy.
+- **Import B warehouse data** (Phase 1c): send the `.db` file and choose its warehouse code.
 
 ---
 

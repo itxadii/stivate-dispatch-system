@@ -21,9 +21,10 @@ import { parse } from '../src/core';
 import * as schema from '../src/db/schema';
 import { createWarehouse, upsertUser } from '../src/services/misc';
 
-const url = process.env.DATABASE_URL;
+// Defaults to the Neon dev branch (.env.dev.local). Uses the direct endpoint when available.
+const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 if (!url) {
-  console.error('Set DATABASE_URL (Neon direct connection string).');
+  console.error('No database URL. Run `neon env pull --branch dev --file .env.dev.local` in apps/api, or set DATABASE_URL.');
   process.exit(1);
 }
 

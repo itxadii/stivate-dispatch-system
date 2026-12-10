@@ -10,45 +10,13 @@ terraform {
   }
 }
 
-variable "name_prefix" {
-  description = "e.g. dispatch-prod"
-  type        = string
-}
-
-variable "cognito_domain_prefix" {
-  description = "Globally unique prefix for the Cognito login page, e.g. i3pl-dispatch-prod"
-  type        = string
-}
-
-variable "desktop_callback_port" {
-  description = "Fixed localhost port the desktop app listens on for the login redirect"
-  type        = number
-  default     = 47100
-}
-
-variable "deletion_protection" {
-  type    = bool
-  default = true
-}
-
-variable "backup_retention_days" {
-  type    = number
-  default = 90
-}
-
-variable "force_destroy_bucket" {
-  description = "Allow terraform destroy to empty the bucket (dev only)"
-  type        = bool
-  default     = false
-}
-
 data "aws_region" "current" {}
+
 data "aws_caller_identity" "current" {}
 
 /* ------------------------------------------------------------------ */
 /* Cognito                                                             */
 /* ------------------------------------------------------------------ */
-
 resource "aws_cognito_user_pool" "this" {
   name                = "${var.name_prefix}-users"
   user_pool_tier      = "ESSENTIALS"
@@ -128,7 +96,12 @@ resource "aws_cognito_user_pool_client" "desktop" {
   callback_urls                        = ["http://localhost:${var.desktop_callback_port}/callback"]
   logout_urls                          = ["http://localhost:${var.desktop_callback_port}/signed-out"]
 
-  explicit_auth_flows           = ["ALLOW_REFRESH_TOKEN_AUTH"]
+  # Sign-in happens on the Cognito login page (OAuth code + PKCE above), so no direct
+  # password flow is needed. With refresh-token rotation on, Cognito forbids
+  # ALLOW_REFRESH_TOKEN_AUTH: the app refreshes via the login page's /oauth2/token
+  # endpoint (grant_type=refresh_token). Leaving this list empty would make Cognito
+  # fall back to defaults that include ALLOW_REFRESH_TOKEN_AUTH, so SRP is set explicitly.
+  explicit_auth_flows           = ["ALLOW_USER_SRP_AUTH"]
   prevent_user_existence_errors = "ENABLED"
   enable_token_revocation       = true
 
@@ -147,6 +120,28 @@ resource "aws_cognito_user_pool_client" "desktop" {
   }
 }
 
+# Dev-only client for automated end-to-end checks: an admin can sign a test user
+# in from the AWS CLI (admin-initiate-auth) without a browser. Not a public flow:
+# ADMIN_USER_PASSWORD_AUTH needs AWS credentials with cognito-idp:AdminInitiateAuth.
+resource "aws_cognito_user_pool_client" "smoke_test" {
+  count        = var.enable_smoke_test_client ? 1 : 0
+  name         = "${var.name_prefix}-smoke-test"
+  user_pool_id = aws_cognito_user_pool.this.id
+
+  generate_secret               = false
+  explicit_auth_flows           = ["ALLOW_ADMIN_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
+  prevent_user_existence_errors = "ENABLED"
+  enable_token_revocation       = true
+  access_token_validity         = 15
+  id_token_validity             = 15
+  refresh_token_validity        = 1
+  token_validity_units {
+    access_token  = "minutes"
+    id_token      = "minutes"
+    refresh_token = "days"
+  }
+}
+
 resource "aws_cognito_managed_login_branding" "desktop" {
   user_pool_id                = aws_cognito_user_pool.this.id
   client_id                   = aws_cognito_user_pool_client.desktop.id
@@ -156,7 +151,6 @@ resource "aws_cognito_managed_login_branding" "desktop" {
 /* ------------------------------------------------------------------ */
 /* S3: backups (+ Phase 2 exports)                                     */
 /* ------------------------------------------------------------------ */
-
 resource "aws_s3_bucket" "data" {
   bucket        = "${var.name_prefix}-data-${data.aws_caller_identity.current.account_id}"
   force_destroy = var.force_destroy_bucket
@@ -236,36 +230,4 @@ resource "aws_s3_bucket_policy" "data" {
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     }]
   })
-}
-
-/* ------------------------------------------------------------------ */
-/* Outputs                                                             */
-/* ------------------------------------------------------------------ */
-
-output "user_pool_id" {
-  value = aws_cognito_user_pool.this.id
-}
-
-output "user_pool_arn" {
-  value = aws_cognito_user_pool.this.arn
-}
-
-output "issuer_url" {
-  value = "https://cognito-idp.${data.aws_region.current.region}.amazonaws.com/${aws_cognito_user_pool.this.id}"
-}
-
-output "desktop_client_id" {
-  value = aws_cognito_user_pool_client.desktop.id
-}
-
-output "login_domain" {
-  value = "https://${aws_cognito_user_pool_domain.this.domain}.auth.${data.aws_region.current.region}.amazoncognito.com"
-}
-
-output "data_bucket_name" {
-  value = aws_s3_bucket.data.bucket
-}
-
-output "data_bucket_arn" {
-  value = aws_s3_bucket.data.arn
 }

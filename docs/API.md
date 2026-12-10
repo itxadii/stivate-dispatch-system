@@ -153,7 +153,13 @@ GET /sync/pull?warehouseId=…&since=<cursor>&limit=200
 cd packages/shared && npm install
 cd ../../apps/api && npm install
 
-npm run dev          # API on http://localhost:8787 with in-memory Postgres
+npm run dev          # API on http://localhost:8787 against the Neon dev branch (.env.dev.local)
+npm run dev:memory   # same API with in-memory Postgres (no Neon needed)
+npm run db:migrate   # migrate the Neon dev branch (direct endpoint)
+npm run db:migrate:production   # migrate the Neon production branch (direct endpoint)
+npm run smoke:dev    # end-to-end check of the deployed AWS dev environment
+npm run smoke:staging   # same for staging (Neon staging branch)
+npm run db:migrate:staging   # migrate the Neon staging branch
 npm test             # 26 tests against real Postgres (PGlite)
 npm run typecheck
 npm run build        # dist/api/index.mjs, dist/jobs/index.mjs

@@ -36,7 +36,7 @@ The desktop app stays at the warehouses, because it handles local printers, barc
 
 1. **Rotate the AWS access key** hard-coded in `electron/ipc/backup.ts`. It is in git history and inside every installer, and `app.asar` is trivially unpacked. Create a replacement limited to `s3:PutObject`/`s3:GetObject` on the backup bucket, then delete the old key. The desktop S3 code is removed entirely in Phase 1.
 2. **Change the SMTP password** hard-coded in `electron/ipc/email.ts`.
-3. **Check whether the GitHub repo `itxadii/stivate-invoice-system-i3pl` is public.** It is the auto-update source. If it's public, treat both secrets as leaked.
+3. **Check whether the GitHub repo `itxadii/stivate-dispatch-system` is public.** It is the auto-update source. If it's public, treat both secrets as leaked.
 4. **`i3pl@123`** is checked in browser code and printed in the in-app user guide. It hides UI but protects nothing. Cognito roles replace it in Phase 1.
 
 ---

@@ -119,7 +119,7 @@ Engineered with an **Offline-First Architecture**, the application guarantees un
 Clone the repository and install dependencies:
 
 ```bash
-git clone https://github.com/itxadii/stivate-invoice-system-i3pl.git
+git clone https://github.com/itxadii/stivate-dispatch-system.git
 cd invoice-system
 npm install
 ```
@@ -171,6 +171,7 @@ npx electron-builder --publish always
 - **Infrastructure:** [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md): Terraform layout, first-time setup, deployments.
 - **Central DC API:** [docs/API.md](docs/API.md): endpoints, DC numbering, offline sync protocol.
 - **Implementation log:** [docs/IMPLEMENTATION_LOG.md](docs/IMPLEMENTATION_LOG.md): what has been built so far and what is next.
+- **Area codes and login plan:** [docs/AREA_CODE_AND_LOGIN_PLAN.md](docs/AREA_CODE_AND_LOGIN_PLAN.md): per-PC area codes in DC numbers, offline login with roles.
 
 ---
 

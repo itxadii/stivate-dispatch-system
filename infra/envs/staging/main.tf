@@ -21,8 +21,13 @@ provider "aws" {
   }
 }
 
-# Reads NEON_API_KEY from the environment (a GitHub Actions secret in CI).
-provider "neon" {}
+# Like dev, staging doesn't manage Neon with Terraform (manage_neon = false below): its
+# database is the "staging" branch of the existing Neon project, created with the neon CLI.
+# The provider still has to be configured, so it gets a placeholder key. It makes no API
+# calls, because staging has no Neon resources.
+provider "neon" {
+  api_key = "unused-neon-is-managed-outside-terraform-in-staging"
+}
 
 module "platform" {
   source = "../../modules/platform"
@@ -32,6 +37,12 @@ module "platform" {
   lambda_dist_dir       = "${path.root}/../../../apps/api/dist"
   cognito_domain_prefix = var.cognito_domain_prefix
   alarm_emails          = var.alarm_emails
+
+  # Staging uses the existing Neon project's "staging" branch; its URLs are put into
+  # SSM by hand (docs/INFRASTRUCTURE.md §3.7). The smoke-test client lets
+  # `npm run smoke:staging` sign in from the CLI; the platform module never creates it in prod.
+  manage_neon              = false
+  enable_smoke_test_client = true
 
   neon_region_id                 = var.neon_region_id
   neon_org_id                    = var.neon_org_id
