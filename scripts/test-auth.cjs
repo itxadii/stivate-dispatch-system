@@ -1,0 +1,130 @@
+/**
+ * Integration test for offline login, roles, area codes and DC numbering.
+ * Runs the compiled main-process code (dist-electron) inside Electron's Node so the
+ * Electron build of better-sqlite3 loads, against a throwaway database.
+ *
+ *   npm run electron:build-main && npm run test:auth
+ */
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+const repo = path.resolve(__dirname, '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-auth-test-'));
+process.chdir(tmp); // the app keeps dev data in <cwd>/dev-data outside a packaged build
+
+const dist = (m) => require(path.join(repo, 'dist-electron', 'ipc', m));
+const db = dist('database.js');
+const auth = dist('auth.js');
+const { financialYear } = dist('printer.js');
+
+let pass = 0, fail = 0;
+const ok = (cond, msg, extra = '') => { cond ? pass++ : fail++; console.log(`  ${cond ? 'PASS' : 'FAIL'} ${msg}`, extra); };
+const throwsCode = (fn, code) => { try { fn(); return `no error (expected ${code})`; } catch (e) { return String(e.message).startsWith(code + ':') ? true : String(e.message); } };
+const today = () => { const d = new Date(); return `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
+// The app stores dispatch dates in local time (no Z), so the test does too.
+const localIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19); };
+const sample = (extra = {}) => ({ date: localIso(), vehicle_no: 'MH12AB1234', supplier_name: 'MAHADEV', address: 'X', total_pallets: 4, total_parts: 10, status: 'loading', created_by: 'SPOOFED', ...extra });
+
+try {
+  auth.initAuth();
+  const sql = db.getDb();
+
+  console.log('1. Before setup');
+  ok(auth.getStatus().setupRequired === true, 'fresh install needs setup');
+  ok(throwsCode(() => auth.requireRole('operator'), 'AUTH_SETUP_REQUIRED') === true, 'nothing works before setup');
+  ok(/AREA_NOT_SET/.test(throwsCode(() => db.generateDCNumber('2026-12-08'), 'AREA_NOT_SET') === true ? 'AREA_NOT_SET' : 'x'), 'no DC numbers before an area code exists');
+  // an existing install already has dispatches with old-style numbers
+  sql.prepare("INSERT INTO dispatches (dc_no, date, vehicle_no, supplier_name, address, total_pallets, total_parts, created_by) VALUES ('DC-261201-001','2026-12-01T10:00:00','MH01','OLD','A',1,1,'Operator')").run();
+
+  console.log('2. Setup');
+  ok(throwsCode(() => auth.setup({ areaCode: 'FWHX', areaName: 'F', ownerPassword: 'longenough1' }), 'VALIDATION') === true, 'area code longer than 3 letters rejected');
+  ok(throwsCode(() => auth.setup({ areaCode: 'F1', areaName: 'F', ownerPassword: 'longenough1' }), 'VALIDATION') === true, 'digits in area code rejected');
+  ok(throwsCode(() => auth.setup({ areaCode: 'FWH', areaName: 'F', ownerPassword: 'short' }), 'VALIDATION') === true, 'short owner password rejected');
+  const res = auth.setup({ areaCode: 'fwh', areaName: 'F Warehouse', ownerDisplayName: 'Aditya', ownerPassword: 'owner-pass-1' });
+  ok(/^[A-Z2-9]{5}(-[A-Z2-9]{5}){3}$/.test(res.recoveryKey), 'recovery key shown once', res.recoveryKey.replace(/[A-Z2-9]/g, '•'));
+  const st = auth.getStatus();
+  ok(st.areaCode === 'FWH' && st.areaName === 'F Warehouse' && /^[0-9a-f-]{36}$/.test(st.deviceId), 'area FWH saved (lower-case input normalised), device ID generated');
+  ok(st.user && st.user.username === 'aditya@stivate.com' && st.user.role === 'admin' && st.user.isOwner, 'owner aditya@stivate.com signed in as admin');
+  ok(res.backfilled === 1 && sql.prepare("SELECT area_code FROM dispatches WHERE dc_no='DC-261201-001'").get().area_code === 'FWH', 'existing dispatch tagged with the area, old DC number unchanged');
+  ok(throwsCode(() => auth.setup({ areaCode: 'BWH', areaName: 'B', ownerPassword: 'longenough1' }), 'ALREADY_SET_UP') === true, 'setup cannot run twice (area code fixed)');
+
+  console.log('3. DC numbers and who-did-what');
+  const d1 = db.saveDispatch(sample(), [{ pull_list_no: 'PL1', parts: 5 }], 'Aditya');
+  const d2 = db.saveDispatch(sample(), [], 'Aditya');
+  ok(d1.dc_no === `DC-FWH-${today()}-001` && d2.dc_no === `DC-FWH-${today()}-002`, 'new format, sequential', `${d1.dc_no}, ${d2.dc_no}`);
+  let row = sql.prepare('SELECT * FROM dispatches WHERE id = ?').get(d1.id);
+  ok(row.created_by === 'Aditya' && row.area_code === 'FWH', 'created_by from the session (screen value "SPOOFED" ignored), area stored');
+  db.saveDispatch({ ...sample(), id: d1.id, dc_no: d1.dc_no, status: 'completed' }, [], 'Shift Lead Sam');
+  row = sql.prepare('SELECT * FROM dispatches WHERE id = ?').get(d1.id);
+  ok(row.created_by === 'Aditya' && row.completed_by === 'Shift Lead Sam' && row.last_edited_by === 'Shift Lead Sam', 'creator kept; completer and editor recorded');
+  ok(db.getDispatchStatus(d1.id) === 'completed' && db.getDispatchStatus(null, d2.dc_no) === 'loading', 'status lookup by id and by DC number (used by the role check)');
+
+  console.log('4. Users and roles');
+  const op = auth.createUser({ username: 'Op1', displayName: 'Operator One', role: 'operator', temporaryPassword: 'temp-pass-1' });
+  auth.createUser({ username: 'lead1', displayName: 'Lead One', role: 'shift_lead', temporaryPassword: 'temp-pass-2' });
+  ok(op.username === 'op1' && op.mustChangePassword, 'admin creates users (username lower-cased, must change password)');
+  ok(throwsCode(() => auth.createUser({ username: 'aditya@stivate.com', displayName: 'X', role: 'admin', temporaryPassword: 'longenough1' }), 'VALIDATION') === true, 'owner username reserved');
+  const owner = auth.listUsers().find((u) => u.isOwner);
+  ok(throwsCode(() => auth.updateUser(owner.id, { role: 'operator' }), 'VALIDATION') === true, 'owner cannot be demoted');
+  ok(throwsCode(() => auth.updateUser(owner.id, { active: false }), 'VALIDATION') === true, 'owner cannot be deactivated');
+  auth.logout();
+  ok(throwsCode(() => auth.requireRole('operator'), 'AUTH_REQUIRED') === true, 'signed out → nothing works');
+
+  console.log('5. Wrong passwords and lockout');
+  for (let i = 1; i <= 4; i++) ok(throwsCode(() => auth.login('op1', 'nope'), 'INVALID_CREDENTIALS') === true, `wrong password ${i}/5`);
+  ok(throwsCode(() => auth.login('op1', 'nope'), 'ACCOUNT_LOCKED') === true, '5th wrong password locks the account');
+  ok(throwsCode(() => auth.login('op1', 'temp-pass-1'), 'ACCOUNT_LOCKED') === true, 'even the right password is refused while locked');
+  ok(sql.prepare("SELECT locked_until FROM users WHERE username='op1'").get().locked_until !== null, 'lock is stored in the database (survives restart)');
+  sql.prepare("UPDATE users SET locked_until = ? WHERE username='op1'").run(new Date(Date.now() - 1000).toISOString()); // 5 minutes later
+  ok(throwsCode(() => auth.login('ghost', 'x'), 'INVALID_CREDENTIALS') === true, 'unknown user gets the same message as a wrong password');
+
+  console.log('6. Forced password change, role levels');
+  auth.login('op1', 'temp-pass-1');
+  ok(throwsCode(() => auth.requireRole('operator'), 'PASSWORD_CHANGE_REQUIRED') === true, 'temporary password must be changed before anything else');
+  auth.changeOwnPassword('temp-pass-1', 'my-own-pass-1');
+  ok(auth.requireRole('operator').username === 'op1', 'operator can do operator things');
+  ok(throwsCode(() => auth.requireRole('shift_lead'), 'FORBIDDEN') === true, 'operator cannot complete/delete (shift lead needed)');
+  ok(throwsCode(() => auth.requireRole('admin'), 'FORBIDDEN') === true, 'operator cannot reach admin actions');
+  ok(throwsCode(() => auth.createUser({ username: 'x1x', displayName: 'X', role: 'admin', temporaryPassword: 'longenough1' }), 'FORBIDDEN') === true, 'operator cannot create users');
+
+  console.log('7. Idle lock');
+  auth.touch();
+  const status1 = auth.getStatus();
+  // pretend 16 minutes passed
+  const realNow = Date.now;
+  Date.now = () => realNow() + 16 * 60000;
+  ok(auth.checkIdle() === true && auth.getStatus().locked, 'locks after 15 minutes idle');
+  ok(throwsCode(() => auth.requireRole('operator'), 'AUTH_LOCKED') === true, 'nothing works while locked');
+  ok(throwsCode(() => auth.unlock('wrong'), 'INVALID_CREDENTIALS') === true, 'unlock needs the right password');
+  auth.unlock('my-own-pass-1');
+  ok(!auth.getStatus().locked && auth.requireRole('operator'), 'unlocks with the password, same user stays signed in');
+  Date.now = realNow;
+  ok(status1.policy.idleMinutes === 15 && status1.policy.maxFailedAttempts === 5 && status1.policy.lockoutMinutes === 5, 'policy: 15-minute idle, 5 attempts, 5-minute lock');
+  auth.logout();
+
+  console.log('8. Recovery key');
+  ok(throwsCode(() => auth.recoverOwner('AAAAA-BBBBB-CCCCC-DDDDD', 'new-owner-1'), 'INVALID_CREDENTIALS') === true, 'wrong recovery key refused');
+  auth.recoverOwner(res.recoveryKey.toLowerCase().replace(/-/g, ' '), 'new-owner-1');
+  ok(auth.login('aditya@stivate.com', 'new-owner-1').user.isOwner, 'recovery key (any case/spacing) resets the owner password');
+  auth.logout();
+
+  console.log('9. Audit trail and restart');
+  const audit = sql.prepare("SELECT action, user_name, area_code, device_id FROM audit_logs WHERE action IN ('CREATE_DISPATCH','LOGIN','ACCOUNT_LOCKED','USER_CREATED') ORDER BY id").all();
+  ok(audit.length >= 4 && audit.every((a) => a.area_code === 'FWH' && a.device_id === st.deviceId && a.user_name), 'audit rows carry user, area and device', `(${audit.length} rows)`);
+  db.closeDb();
+  db.getDb(); // reopening runs the migrations again
+  ok(auth.getStatus().setupRequired === false && auth.getStatus().areaCode === 'FWH', 'reopening the database keeps setup (migrations are idempotent)');
+
+  console.log('10. Challan financial year');
+  ok(financialYear('2026-12-08T10:00:00') === '2026-27' && financialYear('2027-03-31T23:00:00') === '2026-27' && financialYear('2027-04-01T00:05:00') === '2027-28', 'April–March financial year', '(2026-12-08 → 2026-27, 2027-04-01 → 2027-28)');
+} catch (e) {
+  fail++;
+  console.log('  ERROR', e && e.stack || e);
+} finally {
+  try { db.closeDb(); } catch {}
+  process.chdir(repo);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
+  process.exitCode = fail ? 1 : 0;
+}

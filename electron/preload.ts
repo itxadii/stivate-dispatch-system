@@ -1,6 +1,34 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  auth: {
+    status: () => ipcRenderer.invoke('auth:status'),
+    setup: (input: any) => ipcRenderer.invoke('auth:setup', input),
+    login: (username: string, password: string) => ipcRenderer.invoke('auth:login', username, password),
+    logout: () => ipcRenderer.invoke('auth:logout'),
+    lock: () => ipcRenderer.invoke('auth:lock'),
+    unlock: (password: string) => ipcRenderer.invoke('auth:unlock', password),
+    touch: () => ipcRenderer.invoke('auth:touch'),
+    changePassword: (currentPassword: string, newPassword: string) =>
+      ipcRenderer.invoke('auth:changePassword', currentPassword, newPassword),
+    recoverOwner: (recoveryKey: string, newPassword: string) => ipcRenderer.invoke('auth:recoverOwner', recoveryKey, newPassword),
+    onChanged: (callback: (status: any) => void) => {
+      const subscription = (_event: any, status: any) => callback(status);
+      ipcRenderer.on('auth:changed', subscription);
+      return () => {
+        ipcRenderer.removeListener('auth:changed', subscription);
+      };
+    },
+  },
+  users: {
+    list: () => ipcRenderer.invoke('users:list'),
+    create: (input: any) => ipcRenderer.invoke('users:create', input),
+    update: (id: number, changes: any) => ipcRenderer.invoke('users:update', id, changes),
+    resetPassword: (id: number, temporaryPassword: string) => ipcRenderer.invoke('users:resetPassword', id, temporaryPassword),
+  },
+  area: {
+    rename: (areaName: string) => ipcRenderer.invoke('area:rename', areaName),
+  },
   settings: {
     load: () => ipcRenderer.invoke('settings:load'),
     save: (settings: any) => ipcRenderer.invoke('settings:save', settings),

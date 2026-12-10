@@ -1,6 +1,27 @@
 declare module 'better-sqlite3';
 
 interface ElectronAPI {
+  auth: {
+    status: () => Promise<any>;
+    setup: (input: any) => Promise<any>;
+    login: (username: string, password: string) => Promise<any>;
+    logout: () => Promise<any>;
+    lock: () => Promise<any>;
+    unlock: (password: string) => Promise<any>;
+    touch: () => Promise<void>;
+    changePassword: (currentPassword: string, newPassword: string) => Promise<any>;
+    recoverOwner: (recoveryKey: string, newPassword: string) => Promise<any>;
+    onChanged: (callback: (status: any) => void) => () => void;
+  };
+  users: {
+    list: () => Promise<any[]>;
+    create: (input: any) => Promise<any>;
+    update: (id: number, changes: any) => Promise<any>;
+    resetPassword: (id: number, temporaryPassword: string) => Promise<any>;
+  };
+  area: {
+    rename: (areaName: string) => Promise<any>;
+  };
   settings: {
     load: () => Promise<any>;
     save: (settings: any) => Promise<boolean>;

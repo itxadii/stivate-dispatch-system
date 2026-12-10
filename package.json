@@ -14,7 +14,8 @@
     "electron:build-main": "tsc -p tsconfig.electron.json && node -e \"const fs=require('fs'); if(!fs.existsSync('dist-electron')) fs.mkdirSync('dist-electron'); fs.writeFileSync('dist-electron/package.json', JSON.stringify({type: 'commonjs'}))\"",
     "electron:watch-main": "tsc -w -p tsconfig.electron.json",
     "electron:dev": "concurrently -k \"npm run dev\" \"tsc -w -p tsconfig.electron.json\" \"wait-on http://localhost:5173 && electronmon .\"",
-    "electron:build": "npm run build && npm run electron:build-main && electron-builder"
+    "electron:build": "npm run build && npm run electron:build-main && electron-builder",
+    "test:auth": "cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/test-auth.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1075.0",

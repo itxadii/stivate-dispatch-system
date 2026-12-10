@@ -14,8 +14,11 @@ import {
   getReportsData,
   getTrendData,
   getDb,
-  getPipelineStats
+  getPipelineStats,
+  getDispatchStatus
 } from './ipc/database';
+import * as auth from './ipc/auth';
+import type { Role } from './ipc/auth';
 import {
   backupDatabase,
   uploadBackupToCloud,
@@ -183,126 +186,170 @@ app.whenReady().then(() => {
     checkAndRunPeriodicEmailReport();
   }, 15 * 60 * 1000);
 
+  // Every IPC handler checks the signed-in user's role in this process, so the
+  // screens cannot bypass it. See docs/AREA_CODE_AND_LOGIN_PLAN.md §5.2.
+  auth.initAuth();
+  const handle = (channel: string, minRole: Role | null, fn: (event: any, ...args: any[]) => any) => {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (minRole) auth.requireRole(minRole);
+      return fn(event, ...args);
+    });
+  };
+
+  // Sign-in, setup and lock (no role needed; they manage the session itself)
+  ipcMain.handle('auth:status', () => auth.getStatus());
+  ipcMain.handle('auth:setup', (_, input) => auth.setup(input));
+  ipcMain.handle('auth:login', (_, username, password) => auth.login(username, password));
+  ipcMain.handle('auth:logout', () => auth.logout());
+  ipcMain.handle('auth:lock', () => auth.lock());
+  ipcMain.handle('auth:unlock', (_, password) => auth.unlock(password));
+  ipcMain.handle('auth:touch', () => auth.touch());
+  ipcMain.handle('auth:changePassword', (_, currentPassword, newPassword) => auth.changeOwnPassword(currentPassword, newPassword));
+  ipcMain.handle('auth:recoverOwner', (_, recoveryKey, newPassword) => auth.recoverOwner(recoveryKey, newPassword));
+
+  // User management (each function checks for admin itself)
+  handle('users:list', 'admin', () => auth.listUsers());
+  ipcMain.handle('users:create', (_, input) => auth.createUser(input));
+  ipcMain.handle('users:update', (_, id, changes) => auth.updateUser(id, changes));
+  ipcMain.handle('users:resetPassword', (_, id, temporaryPassword) => auth.resetPassword(id, temporaryPassword));
+  ipcMain.handle('area:rename', (_, areaName) => auth.updateAreaName(areaName));
+
+  // Tell the window when the session locks after inactivity.
+  setInterval(() => {
+    if (auth.checkIdle() && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('auth:changed', auth.getStatus());
+    }
+  }, 30 * 1000);
+
   // Register IPC handlers
-  ipcMain.handle('settings:load', () => {
-    return loadSettings();
+  handle('settings:load', 'operator', () => {
+    const settings = loadSettings();
+    if (auth.hasRole('admin')) return settings;
+    // Non-admins never receive the SMTP password.
+    return settings.emailSettings ? { ...settings, emailSettings: { ...settings.emailSettings, smtpPassword: '' } } : settings;
   });
 
-  ipcMain.handle('settings:save', (_, settings) => {
+  handle('settings:save', 'admin', (_, settings) => {
     return saveSettings(settings);
   });
 
+  // Operators create and edit open dispatches. Completing a dispatch, or changing one
+  // that is already completed, needs a shift lead or admin.
   ipcMain.handle('db:saveDispatch', (_, dispatch, items) => {
-    return saveDispatch(dispatch, items);
+    const user = auth.requireRole('operator');
+    const current = getDispatchStatus(dispatch?.id, dispatch?.dc_no);
+    const completing = dispatch?.status === 'completed' && current !== 'completed';
+    if (current === 'completed' || completing) auth.requireRole('shift_lead');
+    return saveDispatch(dispatch, items, user.displayName);
   });
 
-  ipcMain.handle('db:deleteDispatch', (_, id) => {
+  handle('db:deleteDispatch', 'shift_lead', (_, id) => {
     return deleteDispatch(id);
   });
 
-  ipcMain.handle('db:getDispatch', (_, id) => {
+  handle('db:getDispatch', 'operator', (_, id) => {
     return getDispatch(id);
   });
 
-  ipcMain.handle('db:getAllDispatches', (_, status, limit, offset) => {
+  handle('db:getAllDispatches', 'operator', (_, status, limit, offset) => {
     return getAllDispatches(status, limit, offset);
   });
 
-  ipcMain.handle('db:searchDispatches', (_, query, status, limit, offset) => {
+  handle('db:searchDispatches', 'operator', (_, query, status, limit, offset) => {
     return searchDispatches(query, status, limit, offset);
   });
 
-  ipcMain.handle('db:searchPullList', (_, pullListNo) => {
+  handle('db:searchPullList', 'operator', (_, pullListNo) => {
     return searchPullList(pullListNo);
   });
 
-  ipcMain.handle('db:importMasterData', (_, rows) => {
+  handle('db:importMasterData', 'admin', (_, rows) => {
     return importMasterData(rows);
   });
 
-  ipcMain.handle('db:getDashboardStats', () => {
+  handle('db:getDashboardStats', 'operator', () => {
     return getDashboardStats();
   });
 
-  ipcMain.handle('db:getTrendData', (_, range) => {
+  handle('db:getTrendData', 'operator', (_, range) => {
     return getTrendData(range);
   });
 
-  ipcMain.handle('db:getReports', (_, type, startDate, endDate, destination) => {
+  handle('db:getReports', 'shift_lead', (_, type, startDate, endDate, destination) => {
     return getReportsData(type, startDate, endDate, destination);
   });
 
-  ipcMain.handle('backup:trigger', () => {
+  handle('backup:trigger', 'admin', () => {
     return backupDatabase();
   });
 
-  ipcMain.handle('backup:uploadCloud', () => {
+  handle('backup:uploadCloud', 'admin', () => {
     return uploadBackupToCloud();
   });
 
-  ipcMain.handle('backup:uploadLiveStateCloud', () => {
+  handle('backup:uploadLiveStateCloud', 'admin', () => {
     return uploadLiveStateBackup();
   });
 
-  ipcMain.handle('backup:restore', (_, filePath) => {
+  handle('backup:restore', 'admin', (_, filePath) => {
     return restoreDatabase(filePath);
   });
 
-  ipcMain.handle('backup:restoreCloudLatest', () => {
+  handle('backup:restoreCloudLatest', 'admin', () => {
     return restoreFromCloudLatest();
   });
 
-  ipcMain.handle('backup:list', () => {
+  handle('backup:list', 'admin', () => {
     return getBackupList();
   });
 
-  ipcMain.handle('print:challan', (_, dispatch, items) => {
+  handle('print:challan', 'operator', (_, dispatch, items) => {
     return printChallan(dispatch, items);
   });
 
-  ipcMain.handle('print:barcodes', (_, items, dispatch) => {
+  handle('print:barcodes', 'operator', (_, items, dispatch) => {
     return printBarcodes(items, dispatch);
   });
 
-  ipcMain.handle('print:combined', (_, dispatch, items) => {
+  handle('print:combined', 'operator', (_, dispatch, items) => {
     return printCombinedDispatch(dispatch, items);
   });
 
-  ipcMain.handle('print:exportVehicleUtilizationReport', (_, options, data) => {
+  handle('print:exportVehicleUtilizationReport', 'shift_lead', (_, options, data) => {
     return exportVehicleUtilizationReport(options, data);
   });
 
   // Automated Email Reports IPC handlers
-  ipcMain.handle('email:sendVehicleUtilizationReport', (_, options) => {
+  handle('email:sendVehicleUtilizationReport', 'shift_lead', (_, options) => {
     return sendVehicleUtilizationReportEmail(options);
   });
 
-  ipcMain.handle('email:testSmtpConnection', (_, overrideSettings) => {
+  handle('email:testSmtpConnection', 'admin', (_, overrideSettings) => {
     return testSmtpConnection(overrideSettings);
   });
 
   // Updater IPC handlers
-  ipcMain.handle('updater:check', () => {
+  handle('updater:check', 'admin', () => {
     return checkForUpdates();
   });
 
-  ipcMain.handle('updater:download', () => {
+  handle('updater:download', 'admin', () => {
     return downloadUpdate();
   });
 
-  ipcMain.handle('updater:install', () => {
+  handle('updater:install', 'admin', () => {
     return installUpdate();
   });
 
-  ipcMain.handle('updater:getVersion', () => {
+  handle('updater:getVersion', null, () => {
     return getUpdateInfo();
   });
 
-  ipcMain.handle('db:getPipelineStats', () => {
+  handle('db:getPipelineStats', 'operator', () => {
     return getPipelineStats();
   });
 
-  ipcMain.handle('clipboard:write', (_, { text, html }: { text: string; html?: string }) => {
+  handle('clipboard:write', 'operator', (_, { text, html }: { text: string; html?: string }) => {
     clipboard.write({ text, html });
     return true;
   });

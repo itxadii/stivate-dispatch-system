@@ -148,6 +148,43 @@ const initializeSchema = (db: any) => {
     console.error('Failed to add is_empty_pallets column migration:', e);
   }
 
+  // --- Area code, device ID and login (added 2026-12) ---
+  // Idempotent: safe on new and existing databases.
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+    const addColumn = (table: string, column: string, definition: string) => {
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+      if (!cols.some((c) => c.name === column)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+      }
+    };
+    addColumn('dispatches', 'area_code', 'TEXT');
+    addColumn('dispatches', 'completed_by', 'TEXT');
+    addColumn('dispatches', 'last_edited_by', 'TEXT');
+    addColumn('audit_logs', 'user_name', 'TEXT');
+    addColumn('audit_logs', 'area_code', 'TEXT');
+    addColumn('audit_logs', 'device_id', 'TEXT');
+    addColumn('users', 'username', 'TEXT');
+    addColumn('users', 'display_name', 'TEXT');
+    addColumn('users', 'role', 'TEXT');
+    addColumn('users', 'password_hash', 'TEXT');
+    addColumn('users', 'password_salt', 'TEXT');
+    addColumn('users', 'active', 'INTEGER NOT NULL DEFAULT 1');
+    addColumn('users', 'failed_attempts', 'INTEGER NOT NULL DEFAULT 0');
+    addColumn('users', 'locked_until', 'TEXT');
+    addColumn('users', 'created_at', 'TEXT');
+    addColumn('users', 'last_login_at', 'TEXT');
+    addColumn('users', 'password_changed_at', 'TEXT');
+    addColumn('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+    addColumn('users', 'is_owner', 'INTEGER NOT NULL DEFAULT 0');
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users (username) WHERE username IS NOT NULL`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_dispatches_area_code ON dispatches (area_code)`);
+    // The old placeholder "Operator" row has no login; keep it (old dispatches name it) but inactive.
+    db.exec(`UPDATE users SET active = 0 WHERE username IS NULL`);
+  } catch (e) {
+    console.error('Failed to apply area/login schema migration:', e);
+  }
+
   // Ensure default operator user
   try {
     const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
@@ -159,87 +196,98 @@ const initializeSchema = (db: any) => {
   }
 };
 
+// Small key/value store for values the settings screen must not overwrite
+// (area code, device ID, recovery key hash).
+export const getMeta = (key: string): string | null => {
+  const row = getDb().prepare('SELECT value FROM app_meta WHERE key = ?').get(key) as { value: string } | undefined;
+  return row ? row.value : null;
+};
+
+export const setMeta = (key: string, value: string) => {
+  getDb()
+    .prepare('INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(key, value);
+};
+
+// Who/where an audit row is attributed to. auth.ts installs the real provider at
+// startup; until then (and for background jobs) actions are recorded as "system".
+type AuditContext = { userName?: string | null; areaCode?: string | null; deviceId?: string | null };
+let auditContextProvider: () => AuditContext = () => ({ userName: 'system' });
+export const setAuditContextProvider = (fn: () => AuditContext) => {
+  auditContextProvider = fn;
+};
+
 // Log helper
 export const logAudit = (action: string, description: string) => {
   try {
     const db = getDb();
-    db.prepare('INSERT INTO audit_logs (action, description) VALUES (?, ?)').run(action, description);
+    const ctx = auditContextProvider();
+    db.prepare('INSERT INTO audit_logs (action, description, user_name, area_code, device_id) VALUES (?, ?, ?, ?, ?)').run(
+      action,
+      description,
+      ctx.userName ?? 'system',
+      ctx.areaCode ?? null,
+      ctx.deviceId ?? null
+    );
   } catch (e) {
     console.error('Audit log failed:', e);
   }
 };
 
-// Short & Unique DC Number generator (Format: DC-YYMMDD-001)
+/** Current status of a dispatch (by id, or by DC number when the screen has no id yet). */
+export const getDispatchStatus = (id?: number | null, dcNo?: string | null): string | null => {
+  const db = getDb();
+  const row = id
+    ? (db.prepare('SELECT status FROM dispatches WHERE id = ?').get(id) as { status?: string } | undefined)
+    : dcNo
+      ? (db.prepare('SELECT status FROM dispatches WHERE dc_no = ?').get(dcNo) as { status?: string } | undefined)
+      : undefined;
+  return row ? row.status || 'loading' : null;
+};
+
+// DC number generator. Format: DC-<AREA>-<YYMMDD>-<NNN>, e.g. DC-FWH-261208-001.
+// The area code makes numbers unique across dispatch areas (and matches the central
+// system's format). Old numbers (DC-YYMMDD-NNN) are never changed.
 export const generateDCNumber = (dateStr: string): string => {
   const db = getDb();
-  try {
-    let cleanDate = (dateStr || '').replace(/[^0-9]/g, '');
-    if (cleanDate.length >= 8) {
-      // Convert YYYYMMDD to YYMMDD
-      const yy = cleanDate.substring(2, 4);
-      const mm = cleanDate.substring(4, 6);
-      const dd = cleanDate.substring(6, 8);
-      cleanDate = `${yy}${mm}${dd}`;
-    } else if (cleanDate.length < 6) {
-      const dObj = new Date();
-      const yy = String(dObj.getFullYear()).slice(-2);
-      const mm = String(dObj.getMonth() + 1).padStart(2, '0');
-      const dd = String(dObj.getDate()).padStart(2, '0');
-      cleanDate = `${yy}${mm}${dd}`;
-    } else {
-      cleanDate = cleanDate.substring(0, 6);
-    }
+  const area = getMeta('area_code');
+  if (!area) {
+    throw new Error('AREA_NOT_SET: finish first-run setup (area code) before creating dispatches.');
+  }
 
-    const prefix = `DC-${cleanDate}-`;
-    
-    // Find all existing dispatches matching this prefix
-    const rows = db.prepare('SELECT dc_no FROM dispatches WHERE dc_no LIKE ?').all(`${prefix}%`) as { dc_no: string }[];
-    
-    let maxSeq = 0;
-    for (const r of rows) {
-      const suffix = r.dc_no.substring(prefix.length);
-      const seq = parseInt(suffix, 10);
-      if (!isNaN(seq) && seq > maxSeq) {
-        maxSeq = seq;
-      }
-    }
-    
-    // Generate next unique sequence number (e.g., 001, 002, 010...)
-    let nextSeq = maxSeq + 1;
-    const existsStmt = db.prepare('SELECT COUNT(*) as count FROM dispatches WHERE dc_no = ?');
-    while (true) {
-      const seqStr = nextSeq < 1000 ? nextSeq.toString().padStart(3, '0') : nextSeq.toString();
-      const checkVal = `${prefix}${seqStr}`;
-      const row = existsStmt.get(checkVal) as { count: number };
-      if (row && row.count === 0) {
-        return checkVal;
-      }
-      nextSeq++;
-    }
-  } catch (e) {
-    console.error('Failed to generate DC number, falling back:', e);
-    const dObj = new Date();
-    const yy = String(dObj.getFullYear()).slice(-2);
-    const mm = String(dObj.getMonth() + 1).padStart(2, '0');
-    const dd = String(dObj.getDate()).padStart(2, '0');
-    const cleanDate = `${yy}${mm}${dd}`;
-    const prefix = `DC-${cleanDate}-`;
-    let seq = 1;
-    const existsStmt = db.prepare('SELECT COUNT(*) as count FROM dispatches WHERE dc_no = ?');
-    while (true) {
-      const seqStr = seq < 1000 ? seq.toString().padStart(3, '0') : seq.toString();
-      const checkVal = `${prefix}${seqStr}`;
-      const row = existsStmt.get(checkVal) as { count: number };
-      if (row && row.count === 0) {
-        return checkVal;
-      }
-      seq++;
-    }
+  let cleanDate = (dateStr || '').replace(/[^0-9]/g, '');
+  if (cleanDate.length >= 8) {
+    cleanDate = `${cleanDate.substring(2, 4)}${cleanDate.substring(4, 6)}${cleanDate.substring(6, 8)}`;
+  } else if (cleanDate.length === 6) {
+    // already YYMMDD
+  } else {
+    const d = new Date();
+    cleanDate = `${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  const prefix = `DC-${area}-${cleanDate}-`;
+  const rows = db.prepare('SELECT dc_no FROM dispatches WHERE dc_no LIKE ?').all(`${prefix}%`) as { dc_no: string }[];
+  let maxSeq = 0;
+  for (const r of rows) {
+    const seq = parseInt(r.dc_no.substring(prefix.length), 10);
+    if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
+  }
+
+  const existsStmt = db.prepare('SELECT COUNT(*) as count FROM dispatches WHERE dc_no = ?');
+  for (let next = maxSeq + 1; ; next++) {
+    const candidate = `${prefix}${next < 1000 ? String(next).padStart(3, '0') : String(next)}`;
+    const row = existsStmt.get(candidate) as { count: number };
+    if (row && row.count === 0) return candidate;
   }
 };
 
 // CRUD operations
-export const saveDispatch = (dispatch: any, items: any[]) => {
+/**
+ * Create or update a dispatch.
+ * `actor` is the signed-in user's display name, set by the main process from the
+ * session. Values the screen sends for created_by are ignored.
+ */
+export const saveDispatch = (dispatch: any, items: any[], actor = 'system') => {
   const db = getDb();
   const runTransaction = db.transaction(() => {
     let dispatchId = dispatch.id;
@@ -279,10 +327,13 @@ export const saveDispatch = (dispatch: any, items: any[]) => {
         dispatchDate = dispatch.date || `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
       }
 
-      // Update dispatch
+      // Update dispatch. created_by is never overwritten; the editor and (on the
+      // transition to completed) the completer are recorded separately.
+      const becomesCompleted = dispatch.status === 'completed' && existing && existing.status !== 'completed';
       db.prepare(`
         UPDATE dispatches
-        SET date = ?, vehicle_no = ?, supplier_name = ?, address = ?, total_pallets = ?, total_parts = ?, created_by = ?,
+        SET date = ?, vehicle_no = ?, supplier_name = ?, address = ?, total_pallets = ?, total_parts = ?,
+            last_edited_by = ?, completed_by = CASE WHEN ? THEN ? ELSE completed_by END,
             particular = ?, scanning_by = ?, verify_by = ?, transaction_type = ?, status = ?, vehicle_size = ?, is_empty_pallets = ?
         WHERE id = ?
       `).run(
@@ -292,7 +343,9 @@ export const saveDispatch = (dispatch: any, items: any[]) => {
         dispatch.address || '',
         dispatch.total_pallets || 1,
         dispatch.total_parts || 0,
-        dispatch.created_by || 'Operator',
+        actor,
+        becomesCompleted ? 1 : 0,
+        actor,
         dispatch.particular || 'AS PER LIST',
         dispatch.scanning_by || '',
         dispatch.verify_by || '',
@@ -312,8 +365,9 @@ export const saveDispatch = (dispatch: any, items: any[]) => {
       }
       const result = db.prepare(`
         INSERT INTO dispatches (dc_no, date, vehicle_no, supplier_name, address, total_pallets, total_parts, created_by,
-                               particular, scanning_by, verify_by, transaction_type, status, vehicle_size, is_empty_pallets)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               particular, scanning_by, verify_by, transaction_type, status, vehicle_size, is_empty_pallets,
+                               area_code, completed_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         dcNo,
         dispatch.date,
@@ -322,14 +376,16 @@ export const saveDispatch = (dispatch: any, items: any[]) => {
         dispatch.address || '',
         dispatch.total_pallets || 1,
         dispatch.total_parts || 0,
-        dispatch.created_by || 'Operator',
+        actor,
         dispatch.particular || 'AS PER LIST',
         dispatch.scanning_by || '',
         dispatch.verify_by || '',
         dispatch.transaction_type || '',
         dispatch.status || 'loading',
         dispatch.vehicle_size || '32 ft',
-        dispatch.is_empty_pallets ? 1 : 0
+        dispatch.is_empty_pallets ? 1 : 0,
+        getMeta('area_code'),
+        dispatch.status === 'completed' ? actor : null
       );
       dispatchId = result.lastInsertRowid;
     }

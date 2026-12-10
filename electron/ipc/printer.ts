@@ -215,12 +215,18 @@ const resolveDcNumber = (dispatch?: any, items?: any[]): string => {
       }
     } catch (e) {}
   }
-  try {
-    const { generateDCNumber } = require('./database');
-    return generateDCNumber(dispatch?.date || new Date().toISOString());
-  } catch (e) {
-    return `DC-${Date.now().toString().slice(-6)}`;
-  }
+  // No made-up fallback numbers: if a DC number can't be generated (e.g. the area code
+  // isn't set up), printing fails with that reason instead of inventing DC-<timestamp>.
+  const { generateDCNumber } = require('./database');
+  return generateDCNumber(dispatch?.date || new Date().toISOString());
+};
+
+/** Indian financial year (April–March) of a date, e.g. 2026-12-08 → "2026-27", 2027-02-10 → "2026-27". */
+export const financialYear = (dateStr?: string): string => {
+  const d = dateStr ? new Date(String(dateStr).replace(' ', 'T')) : new Date();
+  const valid = !isNaN(d.getTime()) ? d : new Date();
+  const start = valid.getMonth() >= 3 ? valid.getFullYear() : valid.getFullYear() - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 };
 
 const buildChallanPage = (pdfDoc: PDFDocument, dispatch: any, font: any, fontBold: any, logo: any, settings?: any, items?: any[]) => {
@@ -297,7 +303,7 @@ const buildChallanPage = (pdfDoc: PDFDocument, dispatch: any, font: any, fontBol
 
   const dcNo = resolveDcNumber(dispatch);
   page.drawText('GSTIN: 27AACCP7114K1ZB', { x: rightX, y: yCursor - 20, size: 11, font: fontBold, color: rgb(0.1, 0.1, 0.1) });
-  page.drawText(`Challan No: EL/${dcNo}/2026-27`, { x: rightX, y: yCursor - 38, size: 12, font: fontBold, color: rgb(0.1, 0.1, 0.1) });
+  page.drawText(`Challan No: EL/${dcNo}/${financialYear(dispatch?.date)}`, { x: rightX, y: yCursor - 38, size: 12, font: fontBold, color: rgb(0.1, 0.1, 0.1) });
 
   let formattedDate = dispatch.date || new Date().toISOString();
   try {
