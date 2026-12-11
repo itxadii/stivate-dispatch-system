@@ -204,7 +204,6 @@ app.whenReady().then(() => {
   ipcMain.handle('auth:logout', () => auth.logout());
   ipcMain.handle('auth:lock', () => auth.lock());
   ipcMain.handle('auth:unlock', (_, password) => auth.unlock(password));
-  ipcMain.handle('auth:touch', () => auth.touch());
   ipcMain.handle('auth:changePassword', (_, currentPassword, newPassword) => auth.changeOwnPassword(currentPassword, newPassword));
   ipcMain.handle('auth:recoverOwner', (_, recoveryKey, newPassword) => auth.recoverOwner(recoveryKey, newPassword));
 
@@ -214,13 +213,6 @@ app.whenReady().then(() => {
   ipcMain.handle('users:update', (_, id, changes) => auth.updateUser(id, changes));
   ipcMain.handle('users:resetPassword', (_, id, temporaryPassword) => auth.resetPassword(id, temporaryPassword));
   ipcMain.handle('area:rename', (_, areaName) => auth.updateAreaName(areaName));
-
-  // Tell the window when the session locks after inactivity.
-  setInterval(() => {
-    if (auth.checkIdle() && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('auth:changed', auth.getStatus());
-    }
-  }, 30 * 1000);
 
   // Register IPC handlers
   handle('settings:load', 'operator', () => {

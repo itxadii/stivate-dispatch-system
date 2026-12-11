@@ -8,6 +8,8 @@ import { PipelineTable } from './PipelineTable';
 import { CreateDispatchModal } from './CreateDispatchModal';
 import { DeleteDispatchModal } from './DeleteDispatchModal';
 import { listedVehicleOrEmpty } from '../../utils/vehicles';
+import { supervisorName } from '../../utils/lists';
+import { useAuth } from '../../auth/context';
 
 export interface DispatchPipelineProps {
   onEditDispatch: (id: number) => void;
@@ -30,6 +32,7 @@ export const DispatchPipelinePage: React.FC<DispatchPipelineProps> = ({
   triggerNewDispatch = false,
   onNewDispatchTriggered
 }) => {
+  const { status } = useAuth();
   const [stats, setStats] = useState<PipelineStats>({
     loadingCount: 0,
     readyCount: 0,
@@ -137,7 +140,7 @@ export const DispatchPipelinePage: React.FC<DispatchPipelineProps> = ({
       date: dateStr,
       vehicle_no: listedVehicleOrEmpty(settings?.vehiclesList, settings?.defaultVehicleNo),
       vehicle_size: '32 ft',
-      supplier_name: settings?.defaultSupplier || '',
+      supplier_name: supervisorName(status.user?.displayName),
       address: (settings?.defaultAddress && settings.defaultAddress.toUpperCase() !== 'AS PER LIST')
         ? settings.defaultAddress
         : (settings?.addressesList?.find((a: string) => a && a.toUpperCase() !== 'AS PER LIST') || settings?.defaultAddress || ''),
@@ -175,8 +178,8 @@ export const DispatchPipelinePage: React.FC<DispatchPipelineProps> = ({
 
   const handleNewDispatchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newDispatch.vehicle_no.trim() || !newDispatch.supplier_name.trim()) {
-      setFormError('Vehicle Number and Customer/Supervisor Name are required.');
+    if (!newDispatch.vehicle_no.trim()) {
+      setFormError('Select a vehicle number.');
       setCreateStatus('error');
       setTimeout(() => setCreateStatus('idle'), 1500);
       return;

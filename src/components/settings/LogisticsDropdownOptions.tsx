@@ -7,8 +7,6 @@ interface LogisticsDropdownOptionsProps {
   setSettings: React.Dispatch<React.SetStateAction<AppSettings>>;
   addressesRaw: string;
   setAddressesRaw: (val: string) => void;
-  suppliersRaw: string;
-  setSuppliersRaw: (val: string) => void;
   scannersRaw: string;
   setScannersRaw: (val: string) => void;
   verifiersRaw: string;
@@ -30,8 +28,6 @@ export const LogisticsDropdownOptions: React.FC<LogisticsDropdownOptionsProps> =
   setSettings,
   addressesRaw,
   setAddressesRaw,
-  suppliersRaw,
-  setSuppliersRaw,
   scannersRaw,
   setScannersRaw,
   verifiersRaw,
@@ -48,7 +44,6 @@ export const LogisticsDropdownOptions: React.FC<LogisticsDropdownOptionsProps> =
   isUnlocked,
 }) => {
   const addressesOptions = addressesRaw.split(/\n\s*\n/).map(l => l.trim()).filter(Boolean);
-  const suppliersOptions = suppliersRaw.split('\n').map(l => l.trim()).filter(Boolean);
   const scannersOptions = scannersRaw.split('\n').map(l => l.trim()).filter(Boolean);
   const verifiersOptions = verifiersRaw.split('\n').map(l => l.trim()).filter(Boolean);
   const vehiclesOptions = vehiclesRaw.split('\n').map(l => l.trim()).filter(Boolean);
@@ -88,34 +83,6 @@ export const LogisticsDropdownOptions: React.FC<LogisticsDropdownOptionsProps> =
               <option value="">Select default</option>
               {addressesOptions.map((opt, i) => (
                 <option key={i} value={opt}>{opt.split('\n')[0]}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Supervisor Names list */}
-        <div className="panel flex flex-col justify-between gap-3">
-          <div>
-            <label className="field-label">Supervisor names</label>
-            <span className="field-hint block -mt-1 mb-2">Enter one supervisor per line.</span>
-            <textarea
-              value={suppliersRaw}
-              onChange={(e) => setSuppliersRaw(e.target.value)}
-              rows={5}
-              placeholder="MAHADEV&#10;I3PL"
-              className="input bg-white"
-            />
-          </div>
-          <div>
-            <label className="field-label">Default supervisor</label>
-            <select
-              value={settings.defaultSupplier}
-              onChange={(e) => setSettings(prev => ({ ...prev, defaultSupplier: e.target.value }))}
-              className="input"
-            >
-              <option value="">Select default</option>
-              {suppliersOptions.map((opt, i) => (
-                <option key={i} value={opt}>{opt}</option>
               ))}
             </select>
           </div>

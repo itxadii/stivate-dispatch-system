@@ -3,7 +3,8 @@ import { databaseService, parseIpcError, printService, settingsService } from '.
 import type { Dispatch, DispatchItem, AppSettings } from '../../types';
 import { copyDispatchPullListsToClipboard } from '../../utils/clipboard';
 import { listedVehicleOrEmpty } from '../../utils/vehicles';
-import { checkListed } from '../../utils/lists';
+import { checkListed, supervisorName } from '../../utils/lists';
+import { useAuth } from '../../auth/context';
 import { DispatchCompleteAnimation } from '../animations';
 import type { ButtonStatus } from '../animations';
 import { Sliders } from 'lucide-react';
@@ -55,6 +56,7 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
   setActiveTab,
   previousTab = 'dashboard'
 }) => {
+  const { status } = useAuth();
   const [dispatch, setDispatch] = useState<Partial<Dispatch>>({
     dc_no: '',
     date: getNowDateTimeString(),
@@ -161,7 +163,7 @@ export const NewDispatchPage: React.FC<NewDispatchProps> = ({
           setDispatch((prev) => ({
             ...prev,
             address: defaultAddr,
-            supplier_name: loadedSettings.defaultSupplier || '',
+            supplier_name: supervisorName(status.user?.displayName),
             scanning_by: loadedSettings.defaultScanner || '',
             verify_by: loadedSettings.defaultVerifier || '',
             vehicle_no: listedVehicleOrEmpty(loadedSettings.vehiclesList, loadedSettings.defaultVehicleNo),

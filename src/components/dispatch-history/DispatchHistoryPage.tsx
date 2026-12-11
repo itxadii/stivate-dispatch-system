@@ -281,6 +281,11 @@ export const DispatchHistoryPage: React.FC<DispatchHistoryProps> = ({ onEditDisp
     }
   };
 
+  // Older DCs used names from the Settings list; newer ones the name of the person signed in.
+  const supervisorOptions = Array.from(
+    new Set([...(settings?.suppliersList || []), ...dispatches.map((d) => d.supplier_name)].map((n) => (n || '').trim()).filter(Boolean)),
+  ).sort();
+
   return (
     <div className="space-y-6">
       {/* Header, Search, and Filters */}
@@ -293,6 +298,7 @@ export const DispatchHistoryPage: React.FC<DispatchHistoryProps> = ({ onEditDisp
         vehicleFilter={vehicleFilter}
         onVehicleFilterChange={setVehicleFilter}
         supervisorFilter={supervisorFilter}
+        supervisorOptions={supervisorOptions}
         onSupervisorFilterChange={setSupervisorFilter}
         settings={settings}
         onExportCSV={handleExportCSV}

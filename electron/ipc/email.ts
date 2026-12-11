@@ -86,7 +86,7 @@ export const getMailerTransport = (settings: AppSettings) => {
     secure: isSecure,
     auth: {
       user: (emailCfg?.smtpUser || emailCfg?.fromEmail || 'noreply@stivate.com').trim(),
-      pass: (emailCfg?.smtpPassword || 'noreply@123@stivate.com').trim(),
+      pass: (emailCfg?.smtpPassword || '').trim(),
     },
     tls: {
       rejectUnauthorized: false,
@@ -642,7 +642,7 @@ export const sendVehicleUtilizationReportEmail = async (options?: {
       smtpPort: 465,
       smtpSecure: true,
       smtpUser: 'noreply@stivate.com',
-      smtpPassword: 'noreply@123@stivate.com',
+      smtpPassword: '',
       fromEmail: 'noreply@stivate.com',
       toEmail: 'aditya@stivate.com',
       autoSendDaily: true,
@@ -662,7 +662,8 @@ export const sendVehicleUtilizationReportEmail = async (options?: {
     };
 
     if (!emailCfg.smtpPassword) {
-      emailCfg.smtpPassword = 'noreply@123@stivate.com';
+      // No password is built into the app; an admin enters it in Settings > Email.
+      throw new Error('Enter the SMTP password in Settings > Email first.');
     }
     if (!emailCfg.smtpHost) {
       emailCfg.smtpHost = 'smtp.purelymail.com';

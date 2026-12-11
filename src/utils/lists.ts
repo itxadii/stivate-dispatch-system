@@ -4,6 +4,9 @@
  */
 const norm = (v: string | null | undefined) => String(v || '').trim().toUpperCase();
 
+/** The supervisor on a new DC: the signed-in person's name in capitals (the main process sets the same). */
+export const supervisorName = (displayName: string | null | undefined) => norm(displayName);
+
 /** The list's own spelling of `value`, or null when it isn't on the list. */
 export const findInList = (list: string[] | undefined, value: string | null | undefined): string | null =>
   (norm(value) && (list || []).find((v) => norm(v) === norm(value))) || null;

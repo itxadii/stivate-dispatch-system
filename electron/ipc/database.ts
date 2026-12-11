@@ -296,7 +296,9 @@ export const generateDCNumber = (dateStr: string): string => {
 /**
  * Create or update a dispatch.
  * `actor` is the signed-in user's display name, set by the main process from the
- * session. Values the screen sends for created_by are ignored.
+ * session. Values the screen sends for created_by and supplier_name are ignored:
+ * the supervisor on a DC is the person signed in when it was created (in capitals,
+ * like the older names), and editing never changes it.
  */
 const normName = (v: unknown) => String(v ?? '').trim().toUpperCase();
 
@@ -415,14 +417,13 @@ export const saveDispatch = (dispatch: any, items: any[], actor = 'system') => {
       const becomesCompleted = dispatch.status === 'completed' && existing && existing.status !== 'completed';
       db.prepare(`
         UPDATE dispatches
-        SET date = ?, vehicle_no = ?, supplier_name = ?, address = ?, total_pallets = ?, total_parts = ?,
+        SET date = ?, vehicle_no = ?, address = ?, total_pallets = ?, total_parts = ?,
             last_edited_by = ?, completed_by = CASE WHEN ? THEN ? ELSE completed_by END,
             particular = ?, scanning_by = ?, verify_by = ?, transaction_type = ?, status = ?, vehicle_size = ?, is_empty_pallets = ?
         WHERE id = ?
       `).run(
         dispatchDate,
         dispatch.vehicle_no,
-        dispatch.supplier_name,
         dispatch.address || '',
         dispatch.total_pallets || 1,
         dispatch.total_parts || 0,
@@ -455,7 +456,7 @@ export const saveDispatch = (dispatch: any, items: any[], actor = 'system') => {
         dcNo,
         dispatch.date,
         dispatch.vehicle_no,
-        dispatch.supplier_name,
+        normName(actor),
         dispatch.address || '',
         dispatch.total_pallets || 1,
         dispatch.total_parts || 0,

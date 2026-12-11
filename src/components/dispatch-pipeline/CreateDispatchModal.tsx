@@ -101,19 +101,9 @@ export const CreateDispatchModal: React.FC<CreateDispatchModalProps> = ({
           </div>
 
           <div>
-            <label className="field-label">Supervisor</label>
-            <select
-              name="supplier_name"
-              value={newDispatch.supplier_name}
-              onChange={onChange}
-              required
-              className="input"
-            >
-              <option value="">Select supervisor</option>
-              {(settings?.suppliersList || []).map((opt: string, i: number) => (
-                <option key={i} value={opt}>{opt}</option>
-              ))}
-            </select>
+            <span className="field-label">Supervisor</span>
+            <div className="input bg-slate-50 text-slate-700 flex items-center" aria-readonly="true">{newDispatch.supplier_name || '–'}</div>
+            <span className="field-hint">Set from your login.</span>
           </div>
 
           <div>

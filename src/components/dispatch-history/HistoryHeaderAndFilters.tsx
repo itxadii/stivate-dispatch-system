@@ -13,6 +13,8 @@ interface HistoryHeaderAndFiltersProps {
   vehicleFilter: string;
   onVehicleFilterChange: (val: string) => void;
   supervisorFilter: string;
+  /** Supervisors to filter by: names found on DCs (each supervisor has their own login). */
+  supervisorOptions: string[];
   onSupervisorFilterChange: (val: string) => void;
   settings: AppSettings | null;
   onExportCSV: () => void;
@@ -27,6 +29,7 @@ export const HistoryHeaderAndFilters: React.FC<HistoryHeaderAndFiltersProps> = (
   vehicleFilter,
   onVehicleFilterChange,
   supervisorFilter,
+  supervisorOptions,
   onSupervisorFilterChange,
   settings,
   onExportCSV,
@@ -91,8 +94,8 @@ export const HistoryHeaderAndFilters: React.FC<HistoryHeaderAndFiltersProps> = (
             className="input"
           >
             <option value="">All supervisors</option>
-            {(settings?.suppliersList || []).map((opt, i) => (
-              <option key={i} value={opt}>{opt}</option>
+            {supervisorOptions.map((opt) => (
+              <option key={opt} value={opt}>{opt}</option>
             ))}
           </select>
         </div>

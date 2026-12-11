@@ -490,7 +490,7 @@ export const LockOverlay: React.FC = () => {
           <div className="min-w-0">
             <h2 className="text-base font-bold text-slate-900">Locked</h2>
             <p className="text-xs text-slate-500">
-              Your open work is kept. The screen also locks after {status.policy.idleMinutes} minutes without use.
+              Your open work is kept.
             </p>
           </div>
         </div>

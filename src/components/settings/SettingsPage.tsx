@@ -40,7 +40,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
       smtpPort: 465,
       smtpSecure: true,
       smtpUser: 'noreply@stivate.com',
-      smtpPassword: 'noreply@123@stivate.com',
+      smtpPassword: '',
       fromEmail: 'noreply@stivate.com',
       toEmail: 'aditya@stivate.com',
       autoSendDaily: true,
@@ -101,7 +101,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
           smtpPort: 465,
           smtpSecure: true,
           smtpUser: 'noreply@stivate.com',
-          smtpPassword: 'noreply@123@stivate.com',
+          smtpPassword: '',
           fromEmail: 'noreply@stivate.com',
           toEmail: 'aditya@stivate.com',
           autoSendDaily: true,
@@ -158,7 +158,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
           smtpPort: 465,
           smtpSecure: true,
           smtpUser: 'noreply@stivate.com',
-          smtpPassword: 'noreply@123@stivate.com',
+          smtpPassword: '',
           fromEmail: 'noreply@stivate.com',
           toEmail: 'aditya@stivate.com',
           autoSendDaily: true,
@@ -605,8 +605,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onSettingsSaved }) =
             setSettings={setSettings}
             addressesRaw={addressesRaw}
             setAddressesRaw={setAddressesRaw}
-            suppliersRaw={suppliersRaw}
-            setSuppliersRaw={setSuppliersRaw}
             scannersRaw={scannersRaw}
             setScannersRaw={setScannersRaw}
             verifiersRaw={verifiersRaw}

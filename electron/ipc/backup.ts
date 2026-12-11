@@ -1,15 +1,25 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import { loadSettings, saveSettings } from './settings';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
-const S3_CREDENTIALS = {
-  accessKeyId: 'AKIATXMECZM3MDCYHAUY',
-  secretAccessKey: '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'
-};
+/**
+ * No AWS keys are built into the app. Cloud backup uses the standard AWS credentials on this PC
+ * (AWS_ACCESS_KEY_ID / AWS_PROFILE environment variables or ~/.aws/credentials). Without them
+ * cloud backup is off and the local backups carry on as before.
+ * Planned: short-lived upload links from the central API instead of any keys on the PC.
+ */
+const cloudBackupConfigured = (): boolean =>
+  Boolean(
+    process.env.AWS_ACCESS_KEY_ID ||
+    process.env.AWS_PROFILE ||
+    fs.existsSync(path.join(os.homedir(), '.aws', 'credentials'))
+  );
+const CLOUD_NOT_SET_UP = 'Cloud backup is not set up on this PC (no AWS credentials). Local backups still run.';
 const S3_BUCKET = 'dispatch-backup-i3pl';
 const PRIMARY_REGION = 'ap-south-1';
 const FALLBACK_REGION = 'us-east-1';
@@ -39,17 +49,16 @@ const flushWalCheckpoint = () => {
  * Execute S3 command on primary region with automatic fallback to secondary region.
  */
 const executeS3Command = async <T>(commandFactory: () => any): Promise<T> => {
+  if (!cloudBackupConfigured()) throw new Error(CLOUD_NOT_SET_UP);
   try {
     const s3Client = new S3Client({
-      region: PRIMARY_REGION,
-      credentials: S3_CREDENTIALS
+      region: PRIMARY_REGION
     });
     return await s3Client.send(commandFactory()) as T;
   } catch (primaryErr) {
     console.warn(`S3 command failed in ${PRIMARY_REGION}, trying fallback ${FALLBACK_REGION}:`, primaryErr);
     const fallbackClient = new S3Client({
-      region: FALLBACK_REGION,
-      credentials: S3_CREDENTIALS
+      region: FALLBACK_REGION
     });
     return await fallbackClient.send(commandFactory()) as T;
   }

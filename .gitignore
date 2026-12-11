@@ -15,6 +15,10 @@ out/
 database/*.db
 backups/
 
+# Local app data when running from source (database, settings with the SMTP password, PDFs).
+# Never commit it: it holds real dispatch data and credentials.
+dev-data/
+
 # Logs
 *.log
 

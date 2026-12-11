@@ -10,7 +10,6 @@ declare global {
         logout(): Promise<AuthStatus>;
         lock(): Promise<AuthStatus>;
         unlock(password: string): Promise<AuthStatus>;
-        touch(): Promise<void>;
         changePassword(currentPassword: string, newPassword: string): Promise<AuthStatus>;
         recoverOwner(recoveryKey: string, newPassword: string): Promise<{ ok: boolean }>;
         onChanged(callback: (status: AuthStatus) => void): () => void;
@@ -104,7 +103,6 @@ export const authService = {
   logout: () => needApi().auth.logout(),
   lock: () => needApi().auth.lock(),
   unlock: (password: string) => needApi().auth.unlock(password),
-  touch: () => (api ? api.auth.touch() : Promise.resolve()),
   changePassword: (currentPassword: string, newPassword: string) => needApi().auth.changePassword(currentPassword, newPassword),
   recoverOwner: (recoveryKey: string, newPassword: string) => needApi().auth.recoverOwner(recoveryKey, newPassword),
   onChanged: (callback: (status: AuthStatus) => void) => (api ? api.auth.onChanged(callback) : () => {}),

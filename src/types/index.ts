@@ -229,7 +229,7 @@ export interface AuthStatus {
   ownerUsername: string;
   user: SessionUser | null;
   locked: boolean;
-  policy: { idleMinutes: number; maxFailedAttempts: number; lockoutMinutes: number; minPasswordLength: number };
+  policy: { maxFailedAttempts: number; lockoutMinutes: number; minPasswordLength: number };
 }
 
 export interface AppUser {

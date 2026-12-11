@@ -11,7 +11,8 @@
 > - The area code goes in the DC number: `DC-<AREA>-<YYMMDD>-<NNN>`. It's 2–3 letters, chosen at first-run setup, and fixed after that. The area name can be renamed.
 > - The roles are Operator, **Shift lead** and Admin. "Supervisor" stays the name of the dispatch field.
 > - The owner account is `aditya@stivate.com`, an admin on every PC. The owner creates other admins, shift leads and operators. It can't be demoted or deactivated, and it can be recovered with the recovery key shown at setup.
-> - The screen locks after 15 minutes idle. 5 wrong passwords lock the account for 5 minutes.
+> - A sign-in lasts until the person signs out or closes the app; there is no idle time-out (changed 2026-12-12). 5 wrong passwords lock the account for 5 minutes.
+> - Each supervisor has their own login. The supervisor on a new DC is the person signed in (changed 2026-12-12).
 > - Built on `dev` only. The prod line is untouched (this replaces recommendation 3 below).
 
 ---
@@ -123,7 +124,7 @@ The old seeded "Operator" row becomes inactive. Its name stays on historical dis
 
 ### B4. Screens
 - **Login screen:** username and password, with the area name shown so people know which PC they're on.
-- **Lock screen:** after **15 minutes** idle, and on Windows lock if feasible. It keeps the open dispatch and asks for the password again.
+- **Lock screen:** only when the person chooses "Lock screen" in the user menu (no idle time-out since 2026-12-12). It keeps the open dispatch and asks for the password again. Closing the app signs out.
 - **Users page (admin):** add a user, change role, deactivate, reset password (sets a temporary password that must be changed at next login).
 - **Change my password,** for everyone.
 - **Remove `UnlockModal`, `ReportsUnlockGate` and every `i3pl@123` reference,** including the in-app user guide. Screens and buttons show or hide by role.
@@ -150,7 +151,7 @@ Login protects **the app**, not the database file. Anyone with Windows access to
 | 2 | Roles: Operator, Supervisor, Admin? | Keep three levels, but **don't call the middle one "Supervisor"**: the dispatch form already has a "Supervisor" field (a person's name), so the same word would mean two things. Use **"Shift lead"**, and map the roles to the central system as operator → `operator`, shift lead → a new `shift_lead` group, admin → `warehouse_admin`. |
 | 3 | Build into the prod line (next release) or only `dev`? | ~~Prod line, on a feature branch.~~ **Decided: `dev` only for now; prod untouched.** |
 | 4 | Area code for each PC | e.g. `FWH` = F Warehouse, `BWH` = B Warehouse. Need the full list. |
-| 5 | Idle lock time and wrong-password limit | 15 minutes; 5 attempts → 5-minute lock |
+| 5 | Idle lock time and wrong-password limit | ~~15 minutes~~ **No idle lock** (2026-12-12): signed in until Sign out or the app closes. 5 attempts → 5-minute lock. |
 
 ---
 

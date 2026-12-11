@@ -8,7 +8,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     logout: () => ipcRenderer.invoke('auth:logout'),
     lock: () => ipcRenderer.invoke('auth:lock'),
     unlock: (password: string) => ipcRenderer.invoke('auth:unlock', password),
-    touch: () => ipcRenderer.invoke('auth:touch'),
     changePassword: (currentPassword: string, newPassword: string) =>
       ipcRenderer.invoke('auth:changePassword', currentPassword, newPassword),
     recoverOwner: (recoveryKey: string, newPassword: string) => ipcRenderer.invoke('auth:recoverOwner', recoveryKey, newPassword),

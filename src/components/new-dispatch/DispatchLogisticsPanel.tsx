@@ -63,19 +63,10 @@ export const DispatchLogisticsPanel: React.FC<DispatchLogisticsPanelProps> = ({
         </div>
 
         <div>
-          <label className="field-label">Supervisor</label>
-          <select
-            name="supplier_name"
-            value={dispatch.supplier_name}
-            onChange={onChange}
-            required
-            className="input"
-          >
-            <option value="">Select supervisor</option>
-            {(settings?.suppliersList || []).map((opt, i) => (
-              <option key={i} value={opt}>{opt}</option>
-            ))}
-          </select>
+          <label className="field-label" htmlFor="supervisor-name">Supervisor</label>
+          {/* Set from the login that created the DC; nobody picks or changes it. */}
+          <input id="supervisor-name" value={dispatch.supplier_name || ''} readOnly className="input bg-slate-50 text-slate-700" />
+          <span className="field-hint">The person who created this DC.</span>
         </div>
 
         <div>

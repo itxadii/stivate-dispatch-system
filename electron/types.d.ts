@@ -8,7 +8,6 @@ interface ElectronAPI {
     logout: () => Promise<any>;
     lock: () => Promise<any>;
     unlock: (password: string) => Promise<any>;
-    touch: () => Promise<void>;
     changePassword: (currentPassword: string, newPassword: string) => Promise<any>;
     recoverOwner: (recoveryKey: string, newPassword: string) => Promise<any>;
     onChanged: (callback: (status: any) => void) => () => void;

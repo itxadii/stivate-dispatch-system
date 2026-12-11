@@ -20,6 +20,40 @@ Related: [plan](MULTI_WAREHOUSE_ONLINE_PLAN.md) · [infrastructure](INFRASTRUCTU
 
 ---
 
+## 2026-12-12: secrets removed from the code; no idle lock (dev only)
+
+### Done
+- **AWS key pair removed** from `electron/ipc/backup.ts`.
+  - Cloud backup now uses the PC's own AWS credentials when there are any (environment variables or `~/.aws/credentials`).
+  - Without them, cloud backup reports "not set up" and local backups carry on.
+  - The planned replacement is short-lived upload links from the central API.
+- **Built-in SMTP password removed** from `email.ts`, `settings.ts` and `SettingsPage.tsx`. An admin enters it in Settings → Email; without it, sending reports says so.
+- **`dev-data/` is no longer tracked:** 61 files, including the dev database, settings with the SMTP password, and PDFs. Local copies are kept, and it's now in `.gitignore`.
+- **Both secrets are still in git history and in installers already given out.** The owner is revoking the AWS key and changing the SMTP password, and only that makes them harmless.
+- **Login:** no idle time-out any more. A sign-in lasts until Sign out or the app closes. Closing the app always signs out, because the session is never saved. "Lock screen" in the user menu still works.
+
+### Verified
+- `npm run test:auth`: 82/82.
+  - New checks: still signed in after a simulated day without input, and a fresh app process starts signed out.
+  - The manual lock still needs the password.
+- No AWS key pattern and no copy of the SMTP password remain in tracked files.
+
+---
+
+## 2026-12-12: supervisor comes from the login (dev only)
+
+### Done
+- Each supervisor signs in with their own login, usually with the operator role; an admin adds them in Settings → Users.
+- **Creating a DC no longer asks for a supervisor.** The main process sets it to the signed-in person's name in capitals, ignoring what the screen sends. Editing never changes it, so a shift lead completing the DC doesn't become its supervisor.
+- The dispatch page shows the supervisor read-only.
+- Settings no longer has "Supervisor names" or "Default supervisor". The stored list is kept so older names still appear in the History filter, together with the names found on DCs.
+
+### Verified
+- `npm run test:auth`: 81/81. The 2 new checks confirm the screen value is ignored and edits keep the supervisor.
+- In the real app: an admin added "Mahadev" as an operator. Signed in as him, the New dispatch dialog showed MAHADEV with no dropdown, and the saved DC has supervisor MAHADEV.
+
+---
+
 ## 2026-12-11 (night): pallets per workcell (dev only)
 
 ### Done

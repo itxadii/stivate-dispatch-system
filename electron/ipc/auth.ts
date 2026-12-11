@@ -5,6 +5,9 @@
  * signed-in user's name and role; passwords, hashes and the session stay here, and
  * every IPC handler checks the role through requireRole() before doing anything.
  *
+ * A sign-in lasts until the user signs out or the app is closed (the session lives only in
+ * memory). There is no idle time-out; "Lock screen" in the user menu locks it on request.
+ *
  * Passwords: scrypt (Node's built-in crypto), random 16-byte salt, 64-byte key,
  * compared with timingSafeEqual. Never stored or logged in plain text.
  */
@@ -19,7 +22,6 @@ const RANK: Record<Role, number> = { operator: 1, shift_lead: 2, admin: 3 };
 export const OWNER_USERNAME = 'aditya@stivate.com';
 
 export const POLICY = {
-  idleMinutes: 15,
   maxFailedAttempts: 5,
   lockoutMinutes: 5,
   minPasswordLength: 8,
@@ -60,7 +62,7 @@ export class AuthError extends Error {
   }
 }
 
-let session: { user: SessionUser; locked: boolean; lastActivity: number } | null = null;
+let session: { user: SessionUser; locked: boolean } | null = null;
 
 /* ------------------------------------------------------------------ */
 /* Password hashing                                                    */
@@ -177,7 +179,7 @@ export const setup = (input: { areaCode: string; areaName: string; ownerDisplayN
   })();
 
   const owner = db.prepare('SELECT * FROM users WHERE username = ?').get(OWNER_USERNAME) as UserRow;
-  session = { user: toSessionUser(owner), locked: false, lastActivity: Date.now() };
+  session = { user: toSessionUser(owner), locked: false };
   logAudit('SETUP', `Set up area ${areaCode} (${areaName}); owner account ${OWNER_USERNAME}; ${backfilled} existing dispatches tagged with the area.`);
   return { recoveryKey, backfilled, status: getStatus() };
 };
@@ -223,7 +225,7 @@ export const login = (username: string, password: string) => {
     throw new AuthError('INVALID_CREDENTIALS', 'Wrong username or password.');
   }
   getDb().prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), row.id);
-  session = { user: toSessionUser(row), locked: false, lastActivity: Date.now() };
+  session = { user: toSessionUser(row), locked: false };
   logAudit('LOGIN', `${row.username} signed in.`);
   return getStatus();
 };
@@ -248,22 +250,7 @@ export const unlock = (password: string) => {
   }
   if (!checkPasswordWithLockout(row, password)) throw new AuthError('INVALID_CREDENTIALS', 'Wrong password.');
   session.locked = false;
-  session.lastActivity = Date.now();
   return getStatus();
-};
-
-/** Called on real user input from the screen (not on background polling). */
-export const touch = () => {
-  if (session && !session.locked) session.lastActivity = Date.now();
-};
-
-/** Locks the session after the idle limit. Returns true if it just locked. */
-export const checkIdle = () => {
-  if (session && !session.locked && Date.now() - session.lastActivity > POLICY.idleMinutes * 60000) {
-    session.locked = true;
-    return true;
-  }
-  return false;
 };
 
 /* ------------------------------------------------------------------ */
@@ -273,8 +260,7 @@ export const checkIdle = () => {
 export const requireRole = (min: Role): SessionUser => {
   if (!isSetUp()) throw new AuthError('AUTH_SETUP_REQUIRED', 'Finish setting up this PC first.');
   if (!session) throw new AuthError('AUTH_REQUIRED', 'Sign in to continue.');
-  checkIdle();
-  if (session.locked) throw new AuthError('AUTH_LOCKED', 'Locked after inactivity. Enter your password.');
+  if (session.locked) throw new AuthError('AUTH_LOCKED', 'The screen is locked. Enter your password.');
   if (session.user.mustChangePassword) throw new AuthError('PASSWORD_CHANGE_REQUIRED', 'Choose a new password first.');
   if (RANK[session.user.role] < RANK[min]) {
     throw new AuthError('FORBIDDEN', `This needs the ${min.replace('_', ' ')} role or higher.`);

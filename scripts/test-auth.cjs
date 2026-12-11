@@ -89,19 +89,23 @@ try {
   ok(throwsCode(() => auth.requireRole('admin'), 'FORBIDDEN') === true, 'operator cannot reach admin actions');
   ok(throwsCode(() => auth.createUser({ username: 'x1x', displayName: 'X', role: 'admin', temporaryPassword: 'longenough1' }), 'FORBIDDEN') === true, 'operator cannot create users');
 
-  console.log('7. Idle lock');
-  auth.touch();
+  console.log('7. No idle time-out; sign-out when the app closes; manual lock');
   const status1 = auth.getStatus();
-  // pretend 16 minutes passed
   const realNow = Date.now;
-  Date.now = () => realNow() + 16 * 60000;
-  ok(auth.checkIdle() === true && auth.getStatus().locked, 'locks after 15 minutes idle');
-  ok(throwsCode(() => auth.requireRole('operator'), 'AUTH_LOCKED') === true, 'nothing works while locked');
+  Date.now = () => realNow() + 24 * 60 * 60000; // a whole day without any input
+  ok(!auth.getStatus().locked && auth.requireRole('operator').username === 'op1', 'still signed in and unlocked after a day without input');
+  Date.now = realNow;
+  // A new app start is a new process: the session is never saved, so it starts signed out.
+  const { execFileSync } = require('child_process');
+  const authJs = path.join(repo, 'dist-electron', 'ipc', 'auth.js');
+  const fresh = execFileSync(process.execPath, ['-e', `process.chdir(${JSON.stringify(tmp)}); const a = require(${JSON.stringify(authJs)}); a.initAuth(); const s = a.getStatus(); console.log(JSON.stringify({ user: s.user, setupRequired: s.setupRequired }));`], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).toString().trim().split('\n').pop();
+  ok(JSON.parse(fresh).user === null && JSON.parse(fresh).setupRequired === false, 'closing and reopening the app needs a new sign-in', fresh);
+  auth.lock();
+  ok(throwsCode(() => auth.requireRole('operator'), 'AUTH_LOCKED') === true, 'Lock screen (from the menu): nothing works while locked');
   ok(throwsCode(() => auth.unlock('wrong'), 'INVALID_CREDENTIALS') === true, 'unlock needs the right password');
   auth.unlock('my-own-pass-1');
   ok(!auth.getStatus().locked && auth.requireRole('operator'), 'unlocks with the password, same user stays signed in');
-  Date.now = realNow;
-  ok(status1.policy.idleMinutes === 15 && status1.policy.maxFailedAttempts === 5 && status1.policy.lockoutMinutes === 5, 'policy: 15-minute idle, 5 attempts, 5-minute lock');
+  ok(status1.policy.idleMinutes === undefined && status1.policy.maxFailedAttempts === 5 && status1.policy.lockoutMinutes === 5, 'policy: no idle time-out, 5 attempts, 5-minute lock');
   auth.logout();
 
   console.log('8. Recovery key');
@@ -193,7 +197,14 @@ try {
   ok(JSON.stringify(ls.map((r) => [r.workcell, r.pallets, r.round])) === JSON.stringify([[B26, 3, 1], [B26, 2, 1], [B18, 5, 0], [`${B26} + ${B18}`, 4, 1], ['GENERAL', 2, 1]]), 'loading summary: one row per workcell with real pallets', JSON.stringify(ls.map((r) => [r.workcell, r.pallets])));
   ok(/before tracking/.test(ls[3].remark) && ls[4].remark === 'Empty pallet return', 'remarks explain the not-split and return rows');
 
-  console.log('13. Challan financial year');
+  console.log('13. Supervisor comes from the login');
+  const sv = db.saveDispatch(sample({ supplier_name: 'SOMEONE ELSE' }), [], 'Prasad Patil');
+  const svName = () => db.getDb().prepare('SELECT supplier_name, created_by FROM dispatches WHERE id = ?').get(sv.id);
+  ok(svName().supplier_name === 'PRASAD PATIL' && svName().created_by === 'Prasad Patil', 'new DC: supervisor is the signed-in person (in capitals); the screen value is ignored', JSON.stringify(svName()));
+  db.saveDispatch({ ...sample({ supplier_name: 'MAHADEV' }), id: sv.id, dc_no: sv.dc_no }, [], 'Lead One');
+  ok(svName().supplier_name === 'PRASAD PATIL', 'editing by someone else never changes the supervisor');
+
+  console.log('14. Challan financial year');
   ok(financialYear('2026-12-08T10:00:00') === '2026-27' && financialYear('2027-03-31T23:00:00') === '2026-27' && financialYear('2027-04-01T00:05:00') === '2027-28', 'April–March financial year', '(2026-12-08 → 2026-27, 2027-04-01 → 2027-28)');
 } catch (e) {
   fail++;
